@@ -169,15 +169,16 @@ export function matchChangeWithWorkOrder(
   const candidateWorkOrder = workOrders.find((wo) => {
     if (wo.assetId !== assetId) return false;
     // Status must be In Progress, Completed, or Approved
-    if (wo.status === 'Open') return false;
+    if (wo.status === 'Open' || wo.status === 'New') return false;
 
     const woCreated = new Date(wo.createdAt).getTime();
     const isWithin48h = Math.abs(changeTimestampUtc - woCreated) <= FORTY_EIGHT_HOURS_MS;
     if (!isWithin48h) return false;
 
     // Check if the work order mentions the field or change
-    if (wo.authorizedHardwareChange) {
-      const auth = wo.authorizedHardwareChange.toLowerCase();
+    const authHint = (wo as any).authorizedHardwareChange ?? wo.completionNotes ?? '';
+    if (authHint) {
+      const auth = authHint.toLowerCase();
       if (changeDiff.field.toLowerCase().includes('ram') && auth.includes('ram')) return true;
       if (changeDiff.field.toLowerCase().includes('cpu') && auth.includes('cpu')) return true;
       if (changeDiff.field.toLowerCase().includes('storage') && (auth.includes('storage') || auth.includes('ssd') || auth.includes('disk'))) return true;

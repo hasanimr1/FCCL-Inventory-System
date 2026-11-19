@@ -4,7 +4,7 @@ import {
   UserRole,
 } from '../types/inventory.ts';
 import { canAccessTab } from '../utils/rbac.ts';
-import { INITIAL_PLANTS } from '../../../backend/data/mockInventoryData.ts';
+import { INITIAL_PLANTS } from '../../../mock-backend/data/mockInventoryData.ts';
 import {
   Menu,
   Building2,
@@ -59,14 +59,14 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
   // Role badge color styling based on role
   const getRoleBadgeStyle = (role: UserRole) => {
     switch (role) {
+      case 'System Admin':
+        return 'bg-purple-500/20 text-purple-300 border-purple-500/40';
       case 'Admin':
         return 'bg-amber-400/20 text-amber-300 border-amber-500/40';
-      case 'Plant Admin':
-        return 'bg-emerald-400/20 text-emerald-300 border-emerald-500/40';
       case 'Employee':
         return 'bg-blue-400/20 text-blue-300 border-blue-500/40';
       case 'Auditor':
-        return 'bg-purple-400/20 text-purple-300 border-purple-500/40';
+        return 'bg-emerald-400/20 text-emerald-300 border-emerald-500/40';
       default:
         return 'bg-slate-700 text-slate-300 border-slate-600';
     }

@@ -31,10 +31,10 @@ export interface RoleConfig {
 }
 
 export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
-  'Admin': {
-    role: 'Admin',
-    displayName: 'Admin',
-    description: 'System-wide executive administration: full access to devices, spares, PR approval, PO generation, and audit.',
+  'System Admin': {
+    role: 'System Admin',
+    displayName: 'System Admin',
+    description: 'Highest-level system authority.',
     allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers', 'audit'],
     permissions: [
       'VIEW_OVERVIEW',
@@ -59,9 +59,9 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
       'TAMPER_AUDIT_DEMO',
     ],
   },
-  'Plant Admin': {
-    role: 'Plant Admin',
-    displayName: 'Plant Admin',
+  'Admin': {
+    role: 'Admin',
+    displayName: 'Admin',
     description: 'Plant-level operational management, inventory control, and work order tracking.',
     allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers'],
     permissions: [

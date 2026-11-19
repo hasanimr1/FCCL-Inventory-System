@@ -56,8 +56,8 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       return (
         wo.workOrderNumber.toLowerCase().includes(q) ||
         wo.title.toLowerCase().includes(q) ||
-        wo.assetTag.toLowerCase().includes(q) ||
-        wo.technicianName.toLowerCase().includes(q)
+        (wo.assetTag ?? '').toLowerCase().includes(q) ||
+        (wo.assignedResponsiblePerson ?? wo.reporterName ?? '').toLowerCase().includes(q)
       );
     }
     return true;
@@ -70,12 +70,13 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       title: newTitle,
       assetId: asset.id,
       assetTag: asset.assetTag,
-      technicianName: newTech,
+      assignedResponsiblePerson: newTech,
       plantId: asset.plantId,
-      status: 'Open',
+      status: 'New',
       priority: newPriority,
-      authorizedHardwareChange: newAuthChange,
-      notes: newNotes,
+      workType: 'Maintenance',
+      reporterName: newTech,
+      completionNotes: newNotes || undefined,
     });
     setIsAddModalOpen(false);
   };
@@ -129,10 +130,16 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
               className="text-xs border border-slate-200 rounded-lg px-2.5 py-2 bg-white text-slate-700 focus:outline-none"
             >
               <option value="all">All Statuses ({workOrders.length})</option>
-              <option value="Open">Open</option>
-              <option value="In Progress">In Progress</option>
-              <option value="Completed">Completed</option>
+              <option value="New">New</option>
               <option value="Approved">Approved</option>
+              <option value="Assigned">Assigned</option>
+              <option value="In Progress">In Progress</option>
+              <option value="On Hold">On Hold</option>
+              <option value="Resolved">Resolved</option>
+              <option value="Closed">Closed</option>
+              <option value="Reopened">Reopened</option>
+              <option value="Open">Open (Legacy)</option>
+              <option value="Completed">Completed (Legacy)</option>
             </select>
           </div>
         </div>
@@ -191,21 +198,23 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                         })()}
                       </span>
                     </div>
-                    {order.authorizedHardwareChange && (
+                    {((order as any).authorizedHardwareChange) && (
                       <div className="flex items-center justify-between">
                         <span className="text-slate-400">Authorized Change:</span>
-                        <span className="font-semibold text-emerald-800">{order.authorizedHardwareChange}</span>
+                        <span className="font-semibold text-emerald-800">{(order as any).authorizedHardwareChange}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between">
                       <span className="text-slate-400">Technician:</span>
-                      <span className="font-medium text-slate-800">{order.technicianName}</span>
+                      <span className="font-medium text-slate-800">
+                        {order.assignedResponsiblePerson ?? (order as any).technicianName ?? order.reporterName ?? '—'}
+                      </span>
                     </div>
                   </div>
 
-                  {order.notes && (
+                  {((order as any).notes || order.completionNotes) && (
                     <p className="text-xs text-slate-500 mt-2 line-clamp-2 italic">
-                      "{order.notes}"
+                      "{(order as any).notes ?? order.completionNotes}"
                     </p>
                   )}
                 </div>
@@ -220,10 +229,14 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                     onChange={(e) => onUpdateStatus(order.id, e.target.value as WorkOrderStatus)}
                     className="border border-slate-300 rounded px-2 py-1 font-semibold text-xs bg-white text-slate-800 focus:outline-none"
                   >
-                    <option value="Open">Open</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Completed">Completed</option>
+                    <option value="New">New</option>
                     <option value="Approved">Approved</option>
+                    <option value="Assigned">Assigned</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="On Hold">On Hold</option>
+                    <option value="Resolved">Resolved</option>
+                    <option value="Closed">Closed</option>
+                    <option value="Reopened">Reopened</option>
                   </select>
                 </div>
               </div>

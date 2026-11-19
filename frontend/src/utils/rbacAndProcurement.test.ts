@@ -20,7 +20,7 @@ import {
 import {
   INITIAL_VENDORS,
   INITIAL_ASSETS,
-} from '../../../backend/data/mockInventoryData.ts';
+} from '../../../mock-backend/data/mockInventoryData.ts';
 import { Asset, PurchaseRequest, UserRole, UserAccount } from '../types/inventory.ts';
 
 /* ==========================================================================
@@ -127,16 +127,16 @@ test('Partial password lockout: 5 consecutive failed attempts trigger account lo
    2. Role-Based Access Control (RBAC) Enforcement Tests
    ========================================================================== */
 
-test('RBAC: Admin and Plant Admin have PR approval and PO generation authority', () => {
+test('RBAC: System Admin and Admin have PR approval and PO generation authority', () => {
+  const sysAdminAuth = authorizeAction('System Admin', 'APPROVE_PURCHASE_REQUEST');
+  assert.equal(sysAdminAuth.authorized, true);
+  assert.equal(sysAdminAuth.statusCode, 200);
+
   const adminAuth = authorizeAction('Admin', 'APPROVE_PURCHASE_REQUEST');
   assert.equal(adminAuth.authorized, true);
   assert.equal(adminAuth.statusCode, 200);
 
-  const plantAdminAuth = authorizeAction('Plant Admin', 'APPROVE_PURCHASE_REQUEST');
-  assert.equal(plantAdminAuth.authorized, true);
-  assert.equal(plantAdminAuth.statusCode, 200);
-
-  const adminPoAuth = authorizeAction('Admin', 'GENERATE_PURCHASE_ORDER');
+  const adminPoAuth = authorizeAction('System Admin', 'GENERATE_PURCHASE_ORDER');
   assert.equal(adminPoAuth.authorized, true);
 });
 

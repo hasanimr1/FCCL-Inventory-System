@@ -123,23 +123,45 @@ export interface Employee {
   assignedAssetTags: string[];
 }
 
-export type WorkOrderStatus = 'Open' | 'In Progress' | 'Completed' | 'Approved';
+export type WorkOrderStatus =
+  | 'New'
+  | 'Approved'
+  | 'Assigned'
+  | 'In Progress'
+  | 'On Hold'
+  | 'Resolved'
+  | 'Closed'
+  | 'Reopened'
+  | 'Open'
+  | 'Completed';
 export type WorkOrderPriority = 'Low' | 'Medium' | 'High' | 'Critical';
+export type WorkType = 'Maintenance' | 'Repair' | 'Installation' | 'Other';
 
 export interface WorkOrder {
   id: string;
   workOrderNumber: string;
   title: string;
-  assetId: string;
-  assetTag: string;
-  technicianName: string;
+  assetId?: string;
+  assetTag?: string;
+  technicianName?: string;
   plantId: PlantId;
-  status: WorkOrderStatus;
+  locationRoom?: string;
   priority: WorkOrderPriority;
+  reporterName?: string;
   createdAt: string;
+  workType?: WorkType;
+  assignedResponsiblePerson?: string;
+  status: WorkOrderStatus;
+  workPerformed?: string;
+  partsUsed?: { partId: string; quantity: number }[];
+  timeSpentHours?: number;
+  costPKR?: number;
+  vendorId?: string;
+  completionNotes?: string;
   completedAt?: string;
-  authorizedHardwareChange?: string; // e.g. "RAM Upgrade to 32GB"
-  notes: string;
+  authorizedHardwareChange?: string;
+  notes?: string;
+  closureDetails?: string;
 }
 
 export interface ChangeEvent {
@@ -197,7 +219,7 @@ export interface AuditLog {
   changesSummary: string;
 }
 
-export type UserRole = 'Admin' | 'Plant Admin' | 'Employee' | 'Auditor';
+export type UserRole = 'System Admin' | 'Admin' | 'Employee' | 'Auditor';
 
 export interface UserAccount {
   id: string;

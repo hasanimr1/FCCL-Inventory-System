@@ -28,7 +28,7 @@ import {
   INITIAL_AUDIT_LOGS,
   INITIAL_PURCHASE_REQUESTS,
   INITIAL_PURCHASE_ORDERS,
-} from '../../backend/data/mockInventoryData.ts';
+} from '../../mock-backend/data/mockInventoryData.ts';
 import { INITIAL_USERS } from './utils/authService.ts';
 import {
   calculateStockHealth,
@@ -364,7 +364,7 @@ export default function App() {
       matchedWorkOrderId: authResult.matchedWorkOrder?.id,
       isAuthorized: authResult.isAuthorized,
       status: authResult.isAuthorized ? 'Auto-Resolved' : 'Requires Review',
-      technicianAttributed: authResult.matchedWorkOrder?.technicianName || 'Unassigned (Agent Detection)',
+      technicianAttributed: (authResult.matchedWorkOrder as any)?.technicianName || authResult.matchedWorkOrder?.assignedResponsiblePerson || 'Unassigned (Agent Detection)',
     };
 
     setChangeEvents((prev) => [newChangeEvent, ...prev]);
@@ -558,7 +558,7 @@ export default function App() {
           ? {
               ...w,
               status,
-              completedAt: status === 'Completed' ? new Date().toISOString() : w.completedAt,
+              completedAt: status === 'Completed' || status === 'Resolved' || status === 'Closed' ? new Date().toISOString() : w.completedAt,
             }
           : w
       )

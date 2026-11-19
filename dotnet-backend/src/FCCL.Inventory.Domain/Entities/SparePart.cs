@@ -1,0 +1,20 @@
+using FCCL.Inventory.Domain.Interfaces;
+
+namespace FCCL.Inventory.Domain.Entities;
+
+public class SparePart : IPlantScoped
+{
+    public int Id { get; set; }
+    public string SKU { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = string.Empty;
+    public Guid PlantId { get; set; }
+    public Plant Plant { get; set; } = null!;
+    public string? Vendor { get; set; }
+    public int CurrentQuantity { get; set; }
+    public int MinimumThreshold { get; set; }
+    public decimal UnitPrice { get; set; }
+    public string ShelfLocation { get; set; } = string.Empty;
+
+    public ICollection<StockTransaction> Transactions { get; set; } = new List<StockTransaction>();
+}

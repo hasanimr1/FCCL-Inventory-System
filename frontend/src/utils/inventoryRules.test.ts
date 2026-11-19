@@ -147,13 +147,14 @@ test('matchChangeWithWorkOrder verifies authorization against recent work order'
       title: 'Server RAM Upgrade to 128GB',
       assetId: 'ast-srv-1',
       assetTag: 'AST-SVR-001',
-      technicianName: 'Tariq Mehmood',
+      assignedResponsiblePerson: 'Tariq Mehmood',
+      reporterName: 'Tariq Mehmood',
+      workType: 'Maintenance' as const,
       plantId: 'plant-1' as const,
       status: 'Approved' as const,
       priority: 'High' as const,
       createdAt: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
-      authorizedHardwareChange: 'RAM Upgrade to 128GB',
-      notes: 'Approved scheduled upgrade',
+      completionNotes: 'RAM Upgrade to 128GB — Approved scheduled upgrade',
     },
   ];
 
