@@ -1,0 +1,12 @@
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\bin\Debug\net9.0\FCCL.Inventory.Domain.deps.json
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\bin\Debug\net9.0\FCCL.Inventory.Domain.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\bin\Debug\net9.0\FCCL.Inventory.Domain.pdb
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\FCCL.Inventory.Domain.csproj.AssemblyReference.cache
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\FCCL.Inventory.Domain.GeneratedMSBuildEditorConfig.editorconfig
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\FCCL.Inventory.Domain.AssemblyInfoInputs.cache
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\FCCL.Inventory.Domain.AssemblyInfo.cs
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\FCCL.Inventory.Domain.csproj.CoreCompileInputs.cache
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\FCCL.Inventory.Domain.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\refint\FCCL.Inventory.Domain.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\FCCL.Inventory.Domain.pdb
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\obj\Debug\net9.0\ref\FCCL.Inventory.Domain.dll

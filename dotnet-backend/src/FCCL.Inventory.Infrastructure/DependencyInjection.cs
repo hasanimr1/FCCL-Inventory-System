@@ -14,16 +14,30 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();
 
-        services.AddDbContext<ApplicationDbContext>(options =>
-            options.UseSqlServer(
-                configuration.GetConnectionString("DefaultConnection"),
-                b => b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName)));
+        bool useInMemory = configuration.GetValue<bool>("UseInMemoryDatabase", true);
+        string? connectionString = configuration.GetConnectionString("DefaultConnection");
+
+        if (useInMemory || string.IsNullOrEmpty(connectionString))
+        {
+            services.AddDbContext<ApplicationDbContext>(options =>
+                options.UseInMemoryDatabase("FCCLInventoryDb"));
+
+            services.AddDbContext<FCCLDbContext>(options =>
+                options.UseInMemoryDatabase("FCCLInventoryDb"));
+        }
+        else
+        {
+            services.AddDbContext<ApplicationDbContext>(options =>
+                options.UseSqlServer(
+                    connectionString,
+                    b => b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName)));
+
+            // Maintain compatibility with any classes still using FCCLDbContext directly
+            services.AddDbContext<FCCLDbContext>(options =>
+                options.UseSqlServer(connectionString));
+        }
 
         services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>());
-
-        // Maintain compatibility with any classes still using FCCLDbContext directly
-        services.AddDbContext<FCCLDbContext>(options =>
-            options.UseSqlServer(configuration.GetConnectionString("DefaultConnection")));
 
         return services;
     }

@@ -55,7 +55,16 @@ import { RackVisualizerView } from './components/RackVisualizerView.tsx';
 import { WorkOrdersView } from './components/WorkOrdersView.tsx';
 import { AuditTrailView } from './components/AuditTrailView.tsx';
 import { PhysicalAuditScannerModal } from './components/PhysicalAuditScannerModal.tsx';
-import { ShieldAlert, ArrowLeft } from 'lucide-react';
+import { ShieldAlert, ArrowLeft, Server, CheckCircle2 } from 'lucide-react';
+import {
+  fetchAssetsFromApi,
+  fetchWorkOrdersFromApi,
+  fetchPurchaseRequestsFromApi,
+  fetchPurchaseOrdersFromApi,
+  fetchStockItemsFromApi,
+  checkBackendHealth,
+  BackendStatus,
+} from './utils/apiService.ts';
 
 export default function App() {
   // Authentication State (Starts at Login Screen)
@@ -140,6 +149,33 @@ export default function App() {
   const [pktTime, setPktTime] = useState('');
   const [isAuditScannerOpen, setIsAuditScannerOpen] = useState(false);
   const [selectedVendorForDetail, setSelectedVendorForDetail] = useState<string | undefined>(undefined);
+  const [backendStatus, setBackendStatus] = useState<BackendStatus | null>(null);
+
+  // Sync data from unified .NET + Mock Backend
+  useEffect(() => {
+    async function syncData() {
+      const status = await checkBackendHealth();
+      setBackendStatus(status);
+
+      if (status.connected) {
+        const [apiAssets, apiWorkOrders, apiPRs, apiPOs, apiSpares] = await Promise.all([
+          fetchAssetsFromApi(),
+          fetchWorkOrdersFromApi(),
+          fetchPurchaseRequestsFromApi(),
+          fetchPurchaseOrdersFromApi(),
+          fetchStockItemsFromApi(),
+        ]);
+
+        if (apiAssets && apiAssets.length > 0) setAssets(apiAssets);
+        if (apiWorkOrders && apiWorkOrders.length > 0) setWorkOrders(apiWorkOrders);
+        if (apiPRs && apiPRs.length > 0) setPurchaseRequests(apiPRs);
+        if (apiPOs && apiPOs.length > 0) setPurchaseOrders(apiPOs);
+        if (apiSpares && apiSpares.length > 0) setStockItems(apiSpares);
+      }
+    }
+
+    syncData();
+  }, []);
 
   // Synchronize role change when currentUser updates
   useEffect(() => {
@@ -749,6 +785,27 @@ export default function App() {
 
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {/* Backend Connectivity Status Bar */}
+        <div className="mb-4 flex items-center justify-between bg-slate-900 border border-slate-800 text-slate-300 text-xs px-3.5 py-2 rounded-lg shadow-sm">
+          <div className="flex items-center space-x-2">
+            <span className={`w-2 h-2 rounded-full ${backendStatus?.connected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
+            <span className="font-semibold text-slate-200">
+              {backendStatus?.connected ? 'Live Backend Connected' : 'Standalone In-Memory Mode'}
+            </span>
+            <span className="text-slate-500">•</span>
+            <span className="text-slate-400">
+              {backendStatus?.connected
+                ? '.NET 9 API (Port 5140) + Mock Service Gateway (Port 4000)'
+                : 'Local mock fallback active'}
+            </span>
+          </div>
+          <div className="hidden sm:flex items-center space-x-3 text-slate-400 font-mono text-[11px]">
+            <span>Assets: {assets.length}</span>
+            <span>•</span>
+            <span>Work Orders: {workOrders.length}</span>
+          </div>
+        </div>
+
         {/* RBAC Access Denied Fallback */}
         {!isTabAllowed ? (
           <div className="bg-white rounded-2xl border border-red-200 p-8 shadow-sm text-center max-w-lg mx-auto my-12 space-y-4">

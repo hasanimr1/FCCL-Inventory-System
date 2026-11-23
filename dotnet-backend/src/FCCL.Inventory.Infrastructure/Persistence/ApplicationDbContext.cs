@@ -33,6 +33,10 @@ public class ApplicationDbContext : IdentityDbContext, IApplicationDbContext
             entity.HasIndex(e => new { e.PlantId, e.AssetTag }).IsUnique();
         });
 
+        modelBuilder.Entity<Asset>().Property(a => a.PurchaseCost).HasPrecision(18, 2);
+        modelBuilder.Entity<SparePart>().Property(s => s.UnitPrice).HasPrecision(18, 2);
+        modelBuilder.Entity<WorkOrder>().Property(w => w.Cost).HasPrecision(18, 2);
+
         // Plant isolation query filters
         // Using a lambda that references _currentUser is safe as long as _currentUser is scoped correctly (which it should be in DI)
         modelBuilder.Entity<Asset>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Contains(e.PlantId));

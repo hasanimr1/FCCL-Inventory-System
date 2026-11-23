@@ -21,6 +21,7 @@ import {
   INITIAL_PURCHASE_ORDERS,
   INITIAL_VENDORS,
   INITIAL_ASSETS,
+  INITIAL_STOCK_ITEMS,
 } from './data/mockInventoryData.ts';
 import { UserRole } from '../frontend/src/types/inventory.ts';
 
@@ -118,6 +119,7 @@ function requirePermission(perm: Permission) {
 /**
  * Step 1: Request Partial Password Challenge
  * Server picks 3 random digit positions (e.g. [2, 4, 6])
+ * Supports both POST (standard client/app usage) and GET (browser inspection/testing)
  */
 app.post('/api/auth/challenge', (req: Request, res: Response) => {
   const { username } = req.body;
@@ -158,6 +160,36 @@ app.post('/api/auth/challenge', (req: Request, res: Response) => {
     userFullName: user.fullName,
     role: user.role,
     department: user.department,
+  });
+});
+
+app.get('/api/auth/challenge', (req: Request, res: Response) => {
+  const username = req.query.username || 'admin@fccl.com.pk';
+  const user = users.find((u) => u.username.toLowerCase() === String(username).toLowerCase());
+  if (!user) {
+    res.status(404).json({
+      error: 'User account not found.',
+      hint: 'Provide a valid username, e.g. /api/auth/challenge?username=admin@fccl.com.pk, or use HTTP POST.'
+    });
+    return;
+  }
+
+  const positions = generatePositionChallenge(3, 6);
+  const challengeToken = `chal_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+
+  challengeStore.set(challengeToken, {
+    username: user.username,
+    positions,
+    expiresAt: Date.now() + 5 * 60 * 1000,
+  });
+
+  res.json({
+    challengeToken,
+    positions,
+    userFullName: user.fullName,
+    role: user.role,
+    department: user.department,
+    info: 'Generated via GET request. Frontend/API clients should use HTTP POST with JSON body: { "username": "admin@fccl.com.pk" }',
   });
 });
 

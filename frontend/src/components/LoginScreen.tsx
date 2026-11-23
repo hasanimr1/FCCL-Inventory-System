@@ -6,6 +6,10 @@ import {
   verifyPartialPassword,
   VerificationResult,
 } from '../utils/authService.ts';
+import {
+  requestChallengeApi,
+  verifyLoginApi,
+} from '../utils/apiService.ts';
 import fcclLogo from '../Assets/FCCL logo.png';
 import {
   Shield,
@@ -28,6 +32,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [usersState, setUsersState] = useState<UserAccount[]>(INITIAL_USERS);
   const [selectedUsername, setSelectedUsername] = useState<string>(INITIAL_USERS[0].username);
   const [challengePositions, setChallengePositions] = useState<number[]>([2, 4, 6]);
+  const [challengeToken, setChallengeToken] = useState<string>('');
   const [digitInputs, setDigitInputs] = useState<Record<number, string>>({});
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [successMessage, setSuccessMessage] = useState<string>('');
@@ -37,9 +42,15 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const currentUser = usersState.find((u) => u.username === selectedUsername) || usersState[0];
 
   // Generate fresh challenge when username changes
-  const refreshChallenge = () => {
-    const newPositions = generatePositionChallenge(3, 6);
-    setChallengePositions(newPositions);
+  const refreshChallenge = async () => {
+    try {
+      const chal = await requestChallengeApi(selectedUsername);
+      setChallengeToken(chal.challengeToken);
+      setChallengePositions(chal.positions);
+    } catch {
+      const newPositions = generatePositionChallenge(3, 6);
+      setChallengePositions(newPositions);
+    }
     setDigitInputs({});
     setErrorMessage('');
     setSuccessMessage('');
@@ -92,13 +103,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     }
   };
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
     setSuccessMessage('');
 
-    const result: VerificationResult = verifyPartialPassword(
+    const result = await verifyLoginApi(
       currentUser,
+      challengeToken,
       challengePositions,
       digitInputs
     );
@@ -108,10 +120,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
       prev.map((u) => (u.id === currentUser.id ? { ...currentUser } : u))
     );
 
-    if (result.success && result.user) {
-      setSuccessMessage('Authentication verified! Loading role permissions...');
+    if (result.success) {
+      setSuccessMessage('Authentication verified via .NET Backend! Loading role permissions...');
       setTimeout(() => {
-        onLoginSuccess(result.user!);
+        onLoginSuccess(result.user || currentUser);
       }, 600);
     } else {
       setErrorMessage(result.message);
@@ -120,8 +132,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         setLockCountdown(result.remainingSeconds || 900);
       } else {
         // Regenerate positions for security on failed attempt
-        setChallengePositions(generatePositionChallenge(3, 6));
-        setDigitInputs({});
+        refreshChallenge();
       }
     }
   };
@@ -303,11 +314,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           <button
             type="submit"
             disabled={isLocked}
-            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer ${
-              isLocked
+            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer ${isLocked
                 ? 'bg-slate-400 cursor-not-allowed'
                 : 'bg-[#063d2a] hover:bg-[#0b6340] active:scale-[0.99]'
-            }`}
+              }`}
           >
             <span>Verify Digits &amp; Sign In</span>
             <ArrowRight className="w-4 h-4" />
@@ -325,11 +335,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             <button
               type="button"
               onClick={() => handleQuickSelectUser(usersState[0])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${
-                selectedUsername === usersState[0]?.username
+              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[0]?.username
                   ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
                   : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
+                }`}
             >
               <div className="font-bold text-slate-800">Admin</div>
               <div className="text-slate-500 font-mono text-[10px]">PIN: 841295</div>
@@ -338,11 +347,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             <button
               type="button"
               onClick={() => handleQuickSelectUser(usersState[1])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${
-                selectedUsername === usersState[1]?.username
+              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[1]?.username
                   ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
                   : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
+                }`}
             >
               <div className="font-bold text-slate-800">Plant Admin</div>
               <div className="text-slate-500 font-mono text-[10px]">PIN: 628149</div>
@@ -351,11 +359,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             <button
               type="button"
               onClick={() => handleQuickSelectUser(usersState[2])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${
-                selectedUsername === usersState[2]?.username
+              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[2]?.username
                   ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
                   : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
+                }`}
             >
               <div className="font-bold text-slate-800">Employee</div>
               <div className="text-slate-500 font-mono text-[10px]">PIN: 491732</div>
@@ -364,11 +371,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             <button
               type="button"
               onClick={() => handleQuickSelectUser(usersState[3])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${
-                selectedUsername === usersState[3]?.username
+              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[3]?.username
                   ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
                   : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
+                }`}
             >
               <div className="font-bold text-slate-800">Auditor</div>
               <div className="text-slate-500 font-mono text-[10px]">PIN: 358214</div>
