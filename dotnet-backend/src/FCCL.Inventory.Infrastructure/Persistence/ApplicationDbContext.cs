@@ -1,0 +1,49 @@
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Domain.Interfaces;
+
+namespace FCCL.Inventory.Infrastructure.Persistence;
+
+public class ApplicationDbContext : IdentityDbContext, IApplicationDbContext
+{
+    private readonly ICurrentUser _currentUser;
+
+    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, ICurrentUser currentUser)
+        : base(options)
+    {
+        _currentUser = currentUser;
+    }
+
+    public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<Employee> Employees => Set<Employee>();
+    public DbSet<Plant> Plants => Set<Plant>();
+    public DbSet<SparePart> SpareParts => Set<SparePart>();
+    public DbSet<StockTransaction> StockTransactions => Set<StockTransaction>();
+    public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        // Apply Fluent API configurations here if needed
+        modelBuilder.Entity<Asset>(entity =>
+        {
+            entity.HasIndex(e => new { e.PlantId, e.AssetTag }).IsUnique();
+        });
+
+        modelBuilder.Entity<Asset>().Property(a => a.PurchaseCost).HasPrecision(18, 2);
+        modelBuilder.Entity<SparePart>().Property(s => s.UnitPrice).HasPrecision(18, 2);
+        modelBuilder.Entity<WorkOrder>().Property(w => w.Cost).HasPrecision(18, 2);
+
+        // Plant isolation query filters
+        // Using a lambda that references _currentUser is safe as long as _currentUser is scoped correctly (which it should be in DI)
+        modelBuilder.Entity<Asset>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<AuditLog>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<Employee>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<SparePart>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<StockTransaction>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<WorkOrder>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Contains(e.PlantId));
+    }
+}

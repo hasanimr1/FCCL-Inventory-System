@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FCCL.Inventory.Api/FCCL.Inventory.Api.csproj" />
+    <Project Path="src/FCCL.Inventory.Application/FCCL.Inventory.Application.csproj" />
+    <Project Path="src/FCCL.Inventory.Domain/FCCL.Inventory.Domain.csproj" />
+    <Project Path="src/FCCL.Inventory.Infrastructure/FCCL.Inventory.Infrastructure.csproj" />
+  </Folder>
+</Solution>
