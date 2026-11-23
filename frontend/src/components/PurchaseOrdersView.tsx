@@ -40,6 +40,7 @@ import {
   Server,
   FileCheck2,
 } from 'lucide-react';
+import { CreatePurchaseRequestModal } from './forms/index.ts';
 
 interface PurchaseOrdersViewProps {
   purchaseRequests: PurchaseRequest[];
@@ -954,244 +955,23 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       )}
 
       {/* =========================================================================
-          Create Purchase Request Modal
+          Create Purchase Request Modal (F-01 Data Entry Form)
           ========================================================================= */}
-      {isPRModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-300 overflow-hidden my-6">
-            <div className="bg-[#063d2a] text-white py-3.5 px-6 flex items-center justify-between">
-              <h2 className="text-sm font-bold tracking-wide flex items-center gap-2">
-                <FileText className="w-4 h-4 text-emerald-400" />
-                Submit New Purchase Request (PR)
-              </h2>
-              <button
-                onClick={() => setIsPRModalOpen(false)}
-                className="text-white/80 hover:text-white text-lg font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCreatePRSubmit} className="p-6 space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Request Title *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Edge Server telemetry upgrade for CCR"
-                    value={prTitle}
-                    onChange={(e) => setPrTitle(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg p-2 focus:ring-1 focus:ring-[#0b6340] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Department</label>
-                  <input
-                    type="text"
-                    required
-                    value={prDepartment}
-                    onChange={(e) => setPrDepartment(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg p-2 focus:ring-1 focus:ring-[#0b6340] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Plant Site</label>
-                  <select
-                    value={prPlant}
-                    onChange={(e) => setPrPlant(e.target.value as PlantId)}
-                    className="w-full border border-slate-300 rounded-lg p-2 focus:outline-none"
-                  >
-                    <option value="plant-1">Plant 1 — Hattar</option>
-                    <option value="plant-2">Plant 2 — Nizampur</option>
-                    <option value="plant-3">Plant 3 — Wah / Askari</option>
-                    <option value="plant-4">Plant 4 — Pezu</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Priority</label>
-                  <select
-                    value={prPriority}
-                    onChange={(e) => setPrPriority(e.target.value as any)}
-                    className="w-full border border-slate-300 rounded-lg p-2 focus:outline-none"
-                  >
-                    <option value="Low">Low</option>
-                    <option value="Medium">Medium</option>
-                    <option value="High">High</option>
-                    <option value="Critical">Critical</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Preferred Supplier</label>
-                  <select
-                    value={prVendorId}
-                    onChange={(e) => setPrVendorId(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg p-2 focus:outline-none"
-                  >
-                    {vendors.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Business &amp; Operational Justification *
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  placeholder="Explain operational necessity, risk of downtime, or project requirement..."
-                  value={prJustification}
-                  onChange={(e) => setPrJustification(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg p-2 focus:ring-1 focus:ring-[#0b6340] focus:outline-none"
-                />
-              </div>
-
-              {/* Line Items Builder */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                    Requisition Line Items ({prItems.length})
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleAddPRItem}
-                    className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add Item
-                  </button>
-                </div>
-
-                <div className="space-y-2 border border-slate-200 rounded-xl p-3 bg-slate-50">
-                  {prItems.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-slate-200"
-                    >
-                      <div className="col-span-3">
-                        <select
-                          value={item.category}
-                          onChange={(e) => {
-                            const updated = [...prItems];
-                            updated[idx].category = e.target.value as AssetCategory;
-                            setPrItems(updated);
-                          }}
-                          className="w-full border border-slate-300 rounded p-1 text-[11px]"
-                        >
-                          <option value="Server">Server</option>
-                          <option value="Network Switch">Network Switch</option>
-                          <option value="Workstation PC">Workstation PC</option>
-                          <option value="Industrial Laptop">Industrial Laptop</option>
-                          <option value="UPS System">UPS System</option>
-                          <option value="SAN Storage">SAN Storage</option>
-                          <option value="Core Router">Core Router</option>
-                        </select>
-                      </div>
-
-                      <div className="col-span-4">
-                        <input
-                          type="text"
-                          required
-                          placeholder="Description / Model"
-                          value={item.description}
-                          onChange={(e) => {
-                            const updated = [...prItems];
-                            updated[idx].description = e.target.value;
-                            setPrItems(updated);
-                          }}
-                          className="w-full border border-slate-300 rounded p-1 text-[11px]"
-                        />
-                      </div>
-
-                      <div className="col-span-2">
-                        <input
-                          type="number"
-                          min={1}
-                          required
-                          placeholder="Qty"
-                          value={item.quantity}
-                          onChange={(e) => {
-                            const updated = [...prItems];
-                            updated[idx].quantity = Math.max(1, parseInt(e.target.value, 10) || 1);
-                            setPrItems(updated);
-                          }}
-                          className="w-full border border-slate-300 rounded p-1 text-[11px] font-mono text-center"
-                        />
-                      </div>
-
-                      <div className="col-span-2">
-                        <input
-                          type="number"
-                          min={1000}
-                          step={1000}
-                          required
-                          placeholder="PKR"
-                          value={item.estimatedUnitPricePKR}
-                          onChange={(e) => {
-                            const updated = [...prItems];
-                            updated[idx].estimatedUnitPricePKR = Math.max(0, parseInt(e.target.value, 10) || 0);
-                            setPrItems(updated);
-                          }}
-                          className="w-full border border-slate-300 rounded p-1 text-[11px] font-mono text-right"
-                        />
-                      </div>
-
-                      <div className="col-span-1 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePRItem(idx)}
-                          className="text-red-500 hover:text-red-700 font-bold text-sm cursor-pointer"
-                          disabled={prItems.length <= 1}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Total Summary */}
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between">
-                <span className="font-semibold text-emerald-900">Total Estimated Procurement Cost:</span>
-                <span className="font-mono font-bold text-sm text-emerald-900">
-                  {formatPKR(
-                    prItems.reduce((acc, curr) => acc + curr.quantity * curr.estimatedUnitPricePKR, 0)
-                  )}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t">
-                <button
-                  type="button"
-                  onClick={() => setIsPRModalOpen(false)}
-                  className="px-3.5 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#063d2a] hover:bg-[#0b6340] text-white font-bold rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Route to Admin Dashboard
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CreatePurchaseRequestModal
+        isOpen={isPRModalOpen}
+        onClose={() => setIsPRModalOpen(false)}
+        pendingPOs={purchaseOrders.filter((p) => p.orderStatus === 'Started')}
+        vendors={vendors}
+        currentRole={currentRole}
+        currentUserName={currentUserName}
+        onSubmitPR={(newPR) => {
+          onAddPR(newPR);
+          setFeedbackBanner({
+            type: 'success',
+            message: `Purchase Request ${newPR.prNumber} created and routed to Admin Dashboard for approval.`,
+          });
+        }}
+      />
 
       {/* =========================================================================
           Generate Purchase Order Modal (Pre-fills Vendor from Supplier records)

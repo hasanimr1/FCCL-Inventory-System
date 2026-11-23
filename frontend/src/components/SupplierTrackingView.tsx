@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AddVendorModal } from './forms/index.ts';
 import {
   Vendor,
   Asset,
@@ -121,10 +122,11 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
 
         <button
           onClick={() => setIsAddModalOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-sm self-start md:self-auto cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0c4228] hover:bg-[#08301d] rounded-lg transition-colors shadow-xs self-start md:self-auto cursor-pointer"
+          title="Form F-06: Add Vendor"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Add Supplier</span>
+          <span>+ Add Vendor</span>
         </button>
       </div>
 
@@ -415,140 +417,17 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
         </div>
       </div>
 
-      {/* Modal: Add Supplier */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-lg w-full p-5 space-y-4">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Register Enterprise Supplier</h3>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateVendor} className="space-y-3 text-xs">
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Vendor Code</label>
-                <input
-                  type="text"
-                  value={newCode}
-                  onChange={(e) => setNewCode(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Company / Brand Name</label>
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Primary Category</label>
-                <input
-                  type="text"
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Account Contact Person</label>
-                <input
-                  type="text"
-                  value={newContact}
-                  onChange={(e) => setNewContact(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Email</label>
-                <input
-                  type="email"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Phone</label>
-                <input
-                  type="text"
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">SLA Hours</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={newSla}
-                  onChange={(e) => setNewSla(Number(e.target.value))}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">24/7 Hotline</label>
-                <input
-                  type="text"
-                  value={newHotline}
-                  onChange={(e) => setNewHotline(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Depot Office Address</label>
-                <input
-                  type="text"
-                  value={newAddress}
-                  onChange={(e) => setNewAddress(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 rounded bg-slate-900 text-white hover:bg-slate-800 font-medium"
-                >
-                  Save Supplier
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* =========================================================================
+          Form F-06: Add Vendor Modal
+          ========================================================================= */}
+      <AddVendorModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        existingVendors={vendors}
+        onSaveVendor={(newVendorData) => {
+          onAddVendor(newVendorData);
+        }}
+      />
     </div>
   );
 };

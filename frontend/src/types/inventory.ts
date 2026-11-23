@@ -20,7 +20,17 @@ export type AssetCategory =
   | 'Rack Cabinet'
   | 'UPS System'
   | 'SAN Storage'
-  | 'Core Router';
+  | 'Core Router'
+  | 'Memory (RAM)'
+  | 'Storage Disks'
+  | 'Hardware & Networking';
+
+export interface ItemCategory {
+  id?: string;
+  code: string;
+  name: string;
+  description: string;
+}
 
 export type AssetLifecycleStatus =
   | 'In Use'

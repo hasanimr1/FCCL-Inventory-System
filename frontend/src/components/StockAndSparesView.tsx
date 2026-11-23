@@ -5,7 +5,10 @@ import {
   Plant,
   PlantId,
   Asset,
+  PurchaseOrder,
+  ItemCategory,
 } from '../types/inventory.ts';
+import { RegisterSparePartModal, CreateItemCategoryModal } from './forms/index.ts';
 import { calculateStockHealth, formatPKR, formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
 import {
   Boxes,
@@ -31,6 +34,9 @@ interface StockAndSparesViewProps {
   onRestockItem: (stockId: string, quantity: number, poNumber: string, newMinThreshold?: number) => void;
   onAddNewStockItem: (newItem: Omit<StockItem, 'id' | 'status' | 'lastRestocked'>) => void;
   onNavigateToVendor: (vendorId: string) => void;
+  completedPOs?: PurchaseOrder[];
+  itemCategories?: ItemCategory[];
+  onSaveCategory?: (cat: ItemCategory) => void;
 }
 
 export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
@@ -43,6 +49,9 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
   onRestockItem,
   onAddNewStockItem,
   onNavigateToVendor,
+  completedPOs = [],
+  itemCategories = [],
+  onSaveCategory,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -60,6 +69,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
   const [restockNewThreshold, setRestockNewThreshold] = useState(4);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [newSku, setNewSku] = useState('SP-');
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState('Memory (RAM)');
@@ -148,13 +158,23 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={() => setIsAddModalOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-sm self-start md:self-auto cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Spare Part</span>
-        </button>
+        <div className="flex items-center gap-2 self-start md:self-auto">
+          <button
+            onClick={() => setIsCategoryModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg transition-colors shadow-2xs cursor-pointer"
+            title="Form F-02: Enter Item categories"
+          >
+            <span>+ Item Category</span>
+          </button>
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0c4228] hover:bg-[#08301d] rounded-lg transition-colors shadow-xs cursor-pointer"
+            title="Form F-04: Register Spare Parts"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Add Spare Part</span>
+          </button>
+        </div>
       </div>
 
       {/* Stock Health KPI Strip */}
@@ -565,171 +585,28 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Add New Stock SKU */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-lg w-full p-5 space-y-4">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Register New Spare Part</h3>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm"
-              >
-                ✕
-              </button>
-            </div>
+      {/* =========================================================================
+          Form F-04: Register Spare Part Modal
+          ========================================================================= */}
+      <RegisterSparePartModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        completedPOs={completedPOs}
+        vendors={vendors}
+        itemCategories={itemCategories}
+        onRegisterSparePart={onAddNewStockItem}
+        onOpenCreateCategory={() => setIsCategoryModalOpen(true)}
+      />
 
-            <form onSubmit={handleConfirmAdd} className="space-y-3 text-xs">
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Part / Model Number</label>
-                <input
-                  type="text"
-                  value={newSku}
-                  onChange={(e) => setNewSku(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Category</label>
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  <option value="Memory (RAM)">Memory (RAM)</option>
-                  <option value="Storage Disks">Storage Disks</option>
-                  <option value="Networking Transceivers">Networking Transceivers</option>
-                  <option value="Cabling & Patch">Cabling & Patch</option>
-                  <option value="Power Units">Power Units</option>
-                  <option value="UPS Batteries">UPS Batteries</option>
-                  <option value="Network Adapters">Network Adapters</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Part Description</label>
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Dell 16GB DDR4 ECC RDIMM 2666MHz"
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Plant Allocation</label>
-                <select
-                  value={newPlantId}
-                  onChange={(e) => setNewPlantId(e.target.value as PlantId)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  {plants.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Assigned Vendor</label>
-                <select
-                  value={newVendorId}
-                  onChange={(e) => setNewVendorId(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>{v.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Initial Stock</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={newStock}
-                  onChange={(e) => setNewStock(Number(e.target.value))}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Min Threshold</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={newMin}
-                  onChange={(e) => setNewMin(Number(e.target.value))}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Reorder Point</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={newReorder}
-                  onChange={(e) => setNewReorder(Number(e.target.value))}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Unit Price (PKR)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={newPrice}
-                  onChange={(e) => setNewPrice(Number(e.target.value))}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Lead Time (Days)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={newLeadTime}
-                  onChange={(e) => setNewLeadTime(Number(e.target.value))}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Shelf Bin</label>
-                <input
-                  type="text"
-                  value={newShelf}
-                  onChange={(e) => setNewShelf(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 rounded bg-slate-900 text-white hover:bg-slate-800 font-medium"
-                >
-                  Save Spare Part
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* =========================================================================
+          Form F-02: Create Item Category Modal
+          ========================================================================= */}
+      <CreateItemCategoryModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        existingCategories={itemCategories}
+        onSaveCategory={(cat) => onSaveCategory && onSaveCategory(cat)}
+      />
     </div>
   );
 };

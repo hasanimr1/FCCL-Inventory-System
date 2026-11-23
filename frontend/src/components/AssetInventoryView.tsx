@@ -8,9 +8,16 @@ import {
   Rack,
   Vendor,
   Employee,
+  PurchaseOrder,
+  ItemCategory,
 } from '../types/inventory.ts';
 import { formatPKR, checkRackCollision, getDeviceNumber, formatDeviceName } from '../utils/inventoryRules.ts';
 import { DeviceStatusDonut } from './DeviceStatusDonut.tsx';
+import {
+  RegisterDeviceModal,
+  CreateItemCategoryModal,
+  AddEmployeeModal,
+} from './forms/index.ts';
 import {
   Search,
   Filter,
@@ -28,6 +35,8 @@ import {
   Activity,
   Radio,
   Cpu,
+  Boxes,
+  Users,
 } from 'lucide-react';
 
 interface AssetInventoryViewProps {
@@ -36,10 +45,14 @@ interface AssetInventoryViewProps {
   racks: Rack[];
   vendors: Vendor[];
   employees: Employee[];
+  completedPOs?: PurchaseOrder[];
+  itemCategories?: ItemCategory[];
   selectedPlant: PlantId | 'all';
   onAddAsset: (asset: Omit<Asset, 'id' | 'liveStatus'>) => void;
   onUpdateAssetStatus: (assetId: string, status: AssetLifecycleStatus) => void;
   onAssignAsset: (assetId: string, employeeId: string) => void;
+  onSaveCategory?: (category: ItemCategory) => void;
+  onSaveEmployee?: (employee: Omit<Employee, 'id' | 'assignedAssetTags'>) => void;
   onSimulateHeartbeat?: (assetId: string) => void;
   onSimulateDisconnect?: (assetId: string) => void;
   onSimulateHardwareChange?: (assetId: string, field: string, oldValue: string, newValue: string) => void;
@@ -51,10 +64,14 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   racks,
   vendors,
   employees,
+  completedPOs = [],
+  itemCategories = [],
   selectedPlant,
   onAddAsset,
   onUpdateAssetStatus,
   onAssignAsset,
+  onSaveCategory,
+  onSaveEmployee,
   onSimulateHeartbeat,
   onSimulateDisconnect,
   onSimulateHardwareChange,
@@ -68,6 +85,8 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   const [inspectAsset, setInspectAsset] = useState<Asset | null>(null);
   const [qrModalAsset, setQrModalAsset] = useState<Asset | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   // Form states for new device
@@ -318,8 +337,27 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
           </button>
 
           <button
+            onClick={() => setIsCategoryModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg transition-colors shadow-2xs cursor-pointer"
+            title="Form F-02: Enter Item categories"
+          >
+            <Boxes className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Item Category</span>
+          </button>
+
+          <button
+            onClick={() => setIsEmployeeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-300 hover:bg-blue-100 rounded-lg transition-colors shadow-2xs cursor-pointer"
+            title="Form F-07: Add Employee"
+          >
+            <Users className="w-3.5 h-3.5 text-blue-700" />
+            <span>Add Employee</span>
+          </button>
+
+          <button
             onClick={() => setIsAddModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-sm cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0c4228] hover:bg-[#08301d] rounded-lg transition-colors shadow-xs cursor-pointer"
+            title="Form F-03: Register Device"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Register Device</span>
@@ -797,257 +835,42 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
         </div>
       )}
 
-      {/* Register Device Modal (Simple Numbering + Serial Number) */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-xl w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Register New Device{bulkQuantity > 1 ? 's' : ''}</h3>
-                <span className="text-xs text-slate-500">
-                  {bulkQuantity === 1
-                    ? <>Assigned Number: <strong className="text-slate-900 font-bold">Device #{nextDeviceNum}</strong></>
-                    : <>Assigned Numbers: <strong className="text-slate-900 font-bold">Device #{nextDeviceNum} — #{nextDeviceNum + bulkQuantity - 1}</strong></>
-                  }
-                </span>
-              </div>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
+      {/* =========================================================================
+          Form F-03: Register Device Modal (Manual Entry + PO Mode)
+          ========================================================================= */}
+      <RegisterDeviceModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        completedPOs={completedPOs}
+        vendors={vendors}
+        itemCategories={itemCategories}
+        onRegisterAsset={onAddAsset}
+        onOpenCreateCategory={() => setIsCategoryModalOpen(true)}
+      />
 
-            <form onSubmit={handleCreateAssetSubmit} className="space-y-3 text-xs">
+      {/* =========================================================================
+          Form F-02: Create Item Category Modal
+          ========================================================================= */}
+      <CreateItemCategoryModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        existingCategories={itemCategories}
+        onSaveCategory={(cat) => {
+          if (onSaveCategory) onSaveCategory(cat);
+        }}
+      />
 
-              {/* Quantity Counter with +/- */}
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Quantity</label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleDecrementQuantity}
-                    disabled={bulkQuantity <= 1}
-                    className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors font-bold text-base"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <span className="w-12 text-center font-mono font-bold text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg py-1.5">
-                    {bulkQuantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleIncrementQuantity}
-                    disabled={bulkQuantity >= 50}
-                    className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors font-bold text-base"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                  <span className="text-[11px] text-slate-400 ml-1">
-                    {bulkQuantity === 1 ? '1 device' : `${bulkQuantity} devices`}
-                  </span>
-                </div>
-              </div>
-
-              {/* Dynamic Serial Number Fields */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                <span className="font-semibold text-slate-900 block">Serial Numbers <span className="font-normal text-slate-400">(unique per device)</span></span>
-                {serialNumbers.map((sn, idx) => (
-                  <div key={idx} className="flex items-center gap-3">
-                    <label className="text-[11px] text-slate-600 w-36 shrink-0 font-medium">
-                      Device #{nextDeviceNum + idx} — Serial
-                    </label>
-                    <input
-                      type="text"
-                      value={sn}
-                      onChange={(e) => handleSerialChange(idx, e.target.value)}
-                      placeholder={`e.g. SN-${100000 + idx}`}
-                      className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono font-semibold bg-white"
-                      required
-                    />
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Equipment Category</label>
-                <select
-                  value={newCategory}
-                  onChange={(e) => setNewCategory(e.target.value as AssetCategory)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  <option value="Server">Server</option>
-                  <option value="Network Switch">Network Switch</option>
-                  <option value="Workstation PC">Workstation PC</option>
-                  <option value="Industrial Laptop">Industrial Laptop</option>
-                  <option value="UPS System">UPS System</option>
-                  <option value="SAN Storage">SAN Storage</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Model Name</label>
-                <input
-                  type="text"
-                  value={newModel}
-                  onChange={(e) => setNewModel(e.target.value)}
-                  placeholder="e.g. Dell PowerEdge R650"
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Supplier</label>
-                <select
-                  value={newVendorId}
-                  onChange={(e) => setNewVendorId(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>{v.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Plant Location</label>
-                <select
-                  value={newPlantId}
-                  onChange={(e) => setNewPlantId(e.target.value as PlantId)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  {plants.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Department Name</label>
-                <input
-                  type="text"
-                  list="dept-suggestions"
-                  value={newDepartment}
-                  onChange={(e) => setNewDepartment(e.target.value)}
-                  placeholder="e.g. IT Department, Finance, HR"
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-                <datalist id="dept-suggestions">
-                  {knownDepartments
-                    .filter((d) =>
-                      d.toLowerCase().includes(newDepartment.toLowerCase().trim()) ||
-                      newDepartment.trim() === ''
-                    )
-                    .map((d) => (
-                      <option key={d} value={d} />
-                    ))}
-                </datalist>
-              </div>
-
-              {/* Rack Placement (Optional) */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
-                <span className="font-semibold text-slate-900 block">Rack Mounting (Optional)</span>
-                <div className="flex items-center gap-3">
-                  <label className="text-[11px] text-slate-600 w-36 shrink-0">Rack Cabinet</label>
-                  <select
-                    value={newRackId}
-                    onChange={(e) => handleRackChange(e.target.value, newRackUnitStart, newRackUnitHeight, newRackFace)}
-                    className="flex-1 border border-slate-300 rounded px-2 py-1 bg-white"
-                  >
-                    <option value="">None (Standalone)</option>
-                    {racks.map((r) => (
-                      <option key={r.id} value={r.id}>{r.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[11px] text-slate-600 w-36 shrink-0">Start U Position</label>
-                  <input
-                    type="number"
-                    step={0.5}
-                    min={1}
-                    max={42}
-                    value={newRackUnitStart}
-                    onChange={(e) => handleRackChange(newRackId, Number(e.target.value), newRackUnitHeight, newRackFace)}
-                    className="flex-1 border border-slate-300 rounded px-2 py-1 font-mono bg-white"
-                  />
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-[11px] text-slate-600 w-36 shrink-0">Height (U)</label>
-                  <input
-                    type="number"
-                    step={0.5}
-                    min={0.5}
-                    max={8}
-                    value={newRackUnitHeight}
-                    onChange={(e) => handleRackChange(newRackId, newRackUnitStart, Number(e.target.value), newRackFace)}
-                    className="flex-1 border border-slate-300 rounded px-2 py-1 font-mono bg-white"
-                  />
-                </div>
-
-                {collisionWarning && (
-                  <div className="p-2 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px] flex items-center gap-1.5 font-medium">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{collisionWarning}</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Unit Cost (PKR)</label>
-                <input
-                  type="number"
-                  value={newCost}
-                  onChange={(e) => setNewCost(Number(e.target.value))}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              {/* Total Cost Summary (visible when bulk qty > 1) */}
-              {bulkQuantity > 1 && (
-                <div className="p-2.5 rounded bg-slate-50 border border-slate-200 text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Unit Cost × {bulkQuantity} devices</span>
-                    <span className="font-mono font-bold text-slate-900">
-                      {formatPKR(newCost * bulkQuantity)}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Warranty End Date</label>
-                <input
-                  type="date"
-                  value={newWarranty}
-                  onChange={(e) => setNewWarranty(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={Boolean(collisionWarning)}
-                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white hover:bg-slate-800 font-medium disabled:opacity-50 cursor-pointer"
-                >
-                  Save Device
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* =========================================================================
+          Form F-07: Add Employee Modal
+          ========================================================================= */}
+      <AddEmployeeModal
+        isOpen={isEmployeeModalOpen}
+        onClose={() => setIsEmployeeModalOpen(false)}
+        existingEmployees={employees}
+        onSaveEmployee={(emp) => {
+          if (onSaveEmployee) onSaveEmployee(emp);
+        }}
+      />
 
       {/* CSV Import Modal */}
       {isImportModalOpen && (

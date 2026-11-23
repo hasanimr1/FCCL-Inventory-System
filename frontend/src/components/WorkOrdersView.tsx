@@ -6,7 +6,9 @@ import {
   Asset,
   Plant,
   PlantId,
+  ItemCategory,
 } from '../types/inventory.ts';
+import { CreateWorkOrderModal, CreateItemCategoryModal } from './forms/index.ts';
 import { formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
 import {
   Wrench,
@@ -26,6 +28,8 @@ interface WorkOrdersViewProps {
   selectedPlant: PlantId | 'all';
   onAddWorkOrder: (order: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'>) => void;
   onUpdateStatus: (orderId: string, status: WorkOrderStatus) => void;
+  itemCategories?: ItemCategory[];
+  onSaveCategory?: (cat: ItemCategory) => void;
 }
 
 export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
@@ -35,10 +39,13 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   selectedPlant,
   onAddWorkOrder,
   onUpdateStatus,
+  itemCategories = [],
+  onSaveCategory,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
 
   // Form states
   const [newTitle, setNewTitle] = useState('');
@@ -99,13 +106,23 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={() => setIsAddModalOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors shadow-sm self-start md:self-auto cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Create Work Order</span>
-        </button>
+        <div className="flex items-center gap-2 self-start md:self-auto">
+          <button
+            onClick={() => setIsCategoryModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg transition-colors shadow-2xs cursor-pointer"
+            title="Form F-02: Enter Item categories"
+          >
+            <span>+ Item Category</span>
+          </button>
+          <button
+            onClick={() => setIsAddModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0c4228] hover:bg-[#08301d] rounded-lg transition-colors shadow-xs cursor-pointer"
+            title="Form F-05: Create Work Order"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>+ Create Work Order</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
@@ -245,114 +262,30 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
         )}
       </div>
 
-      {/* Add Work Order Modal */}
-      {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-2">
-              <h3 className="text-sm font-bold text-slate-900">Create Authorized Work Order</h3>
-              <button
-                onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                ✕
-              </button>
-            </div>
+      {/* =========================================================================
+          Form F-05: Create Work Order Modal
+          ========================================================================= */}
+      <CreateWorkOrderModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        unapprovedOrders={workOrders.filter((w) => w.status === 'New')}
+        assets={assets}
+        itemCategories={itemCategories}
+        onSaveWorkOrder={(orderData) => {
+          onAddWorkOrder(orderData);
+        }}
+        onOpenCreateCategory={() => setIsCategoryModalOpen(true)}
+      />
 
-            <form onSubmit={handleCreateOrder} className="space-y-3 text-xs">
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Work Order Title</label>
-                <input
-                  type="text"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="e.g. SCADA Server RAM Upgrade"
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Target Device</label>
-                <select
-                  value={newAssetId}
-                  onChange={(e) => setNewAssetId(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  {assets.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      Device #{getDeviceNumber(a, assets)} — {a.model} (SN: {a.serialNumber})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Technician</label>
-                <input
-                  type="text"
-                  value={newTech}
-                  onChange={(e) => setNewTech(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Priority</label>
-                <select
-                  value={newPriority}
-                  onChange={(e) => setNewPriority(e.target.value as WorkOrderPriority)}
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                >
-                  <option value="Low">Low</option>
-                  <option value="Medium">Medium</option>
-                  <option value="High">High</option>
-                  <option value="Critical">Critical</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Authorized Hardware Change</label>
-                <input
-                  type="text"
-                  value={newAuthChange}
-                  onChange={(e) => setNewAuthChange(e.target.value)}
-                  placeholder="e.g. RAM Upgrade from 16GB to 32GB"
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5 font-mono"
-                />
-              </div>
-
-              <div className="flex items-start gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0 pt-1">Maintenance Instructions</label>
-                <textarea
-                  rows={2}
-                  value={newNotes}
-                  onChange={(e) => setNewNotes(e.target.value)}
-                  placeholder="Special instructions or safety procedures..."
-                  className="flex-1 border border-slate-300 rounded px-2.5 py-1.5"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsAddModalOpen(false)}
-                  className="px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 rounded bg-slate-900 text-white font-medium hover:bg-slate-800"
-                >
-                  Authorize Order
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* =========================================================================
+          Form F-02: Create Item Category Modal
+          ========================================================================= */}
+      <CreateItemCategoryModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        existingCategories={itemCategories}
+        onSaveCategory={(cat) => onSaveCategory && onSaveCategory(cat)}
+      />
     </div>
   );
 };

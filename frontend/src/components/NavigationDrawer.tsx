@@ -15,6 +15,8 @@ import {
   Building2,
   ShoppingBag,
   Lock,
+  Users,
+  Boxes as BoxesIcon,
 } from 'lucide-react';
 import { PlantId, UserRole } from '../types/inventory.ts';
 import { canAccessTab } from '../utils/rbac.ts';
@@ -31,6 +33,8 @@ interface NavigationDrawerProps {
   onlineDevicesCount: number;
   offlineDevicesCount: number;
   currentRole?: UserRole;
+  onOpenAddEmployee?: () => void;
+  onOpenItemCategory?: () => void;
 }
 
 export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
@@ -44,6 +48,8 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
   onlineDevicesCount,
   offlineDevicesCount,
   currentRole = 'Admin',
+  onOpenAddEmployee,
+  onOpenItemCategory,
 }) => {
   // Close on Escape key
   useEffect(() => {
@@ -365,9 +371,37 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
             </div>
           </div>
 
-          {/* Footer Quick Scan Button */}
-          <div className="p-4 border-t border-slate-800 bg-slate-950/80">
+          {/* Footer Actions & Data Entry Shortcuts */}
+          <div className="p-4 border-t border-slate-800 bg-slate-950/80 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (onOpenItemCategory) onOpenItemCategory();
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded-lg text-xs font-semibold transition cursor-pointer border border-slate-700/60"
+                title="Form F-02: Enter Item categories"
+              >
+                <BoxesIcon className="w-3.5 h-3.5" />
+                <span>+ Category (F-02)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  if (onOpenAddEmployee) onOpenAddEmployee();
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 px-2 bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg text-xs font-semibold transition cursor-pointer border border-slate-700/60"
+                title="Form F-07: Add Employee"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>+ Employee (F-07)</span>
+              </button>
+            </div>
+
             <button
+              type="button"
               onClick={() => {
                 onClose();
                 onOpenScannerModal();

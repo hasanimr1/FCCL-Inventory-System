@@ -13,8 +13,11 @@ import {
   PurchaseRequest,
   PurchaseOrder,
   AssetLifecycleStatus,
+  Employee,
   WorkOrderStatus,
+  ItemCategory,
 } from './types/inventory.ts';
+import { CreateItemCategoryModal, AddEmployeeModal } from './components/forms/index.ts';
 import {
   INITIAL_PLANTS,
   INITIAL_VENDORS,
@@ -77,6 +80,59 @@ export default function App() {
   // Procurement (PR & PO) State
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>(INITIAL_PURCHASE_REQUESTS);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(INITIAL_PURCHASE_ORDERS);
+  // Item Categories State (Form F-02 support)
+  const [itemCategories, setItemCategories] = useState<ItemCategory[]>([
+    { code: 'CAT-SVR', name: 'Server', description: 'Enterprise rack and tower servers' },
+    { code: 'CAT-SWT', name: 'Network Switch', description: 'Managed core and edge distribution switches' },
+    { code: 'CAT-PC', name: 'Workstation PC', description: 'Desktop PCs & SCADA control room workstations' },
+    { code: 'CAT-LAP', name: 'Industrial Laptop', description: 'Field and ruggedized laptops' },
+    { code: 'CAT-RCK', name: 'Rack Cabinet', description: 'Standard 42U and 48U datacenter rack enclosures' },
+    { code: 'CAT-UPS', name: 'UPS System', description: 'Uninterruptible power supplies & online battery banks' },
+    { code: 'CAT-SAN', name: 'SAN Storage', description: 'Storage area networks & high-availability NAS' },
+    { code: 'CAT-RTR', name: 'Core Router', description: 'WAN perimeter and site-to-site core routers' },
+    { code: 'CAT-HDW', name: 'Hardware & Networking', description: 'General hardware, accessories and networking gear' },
+    { code: 'CAT-RAM', name: 'Memory (RAM)', description: 'Server and workstation DDR4/DDR5 RDIMMs' },
+    { code: 'CAT-DSK', name: 'Storage Disks', description: 'Enterprise NVMe, SSD and SAS storage drives' },
+  ]);
+
+  const [isGlobalCategoryModalOpen, setIsGlobalCategoryModalOpen] = useState(false);
+  const [isGlobalEmployeeModalOpen, setIsGlobalEmployeeModalOpen] = useState(false);
+
+  const handleSaveCategory = (newCat: ItemCategory) => {
+    setItemCategories((prev) => {
+      const existing = prev.find((c) => c.code === newCat.code);
+      if (existing) {
+        return prev.map((c) => (c.code === newCat.code ? newCat : c));
+      }
+      return [...prev, newCat];
+    });
+    appendAuditLog(
+      currentUser?.username || 'admin@fccl.com.pk',
+      currentRole,
+      'Saved Item Category',
+      'Asset',
+      newCat.code,
+      `Registered category "${newCat.name}" (${newCat.code}).`
+    );
+  };
+
+  const handleSaveEmployee = (empData: Omit<Employee, 'id' | 'assignedAssetTags'>) => {
+    const newEmp: Employee = {
+      ...empData,
+      id: `emp-${Date.now()}`,
+      assignedAssetTags: [],
+    };
+    setEmployees((prev) => [...prev, newEmp]);
+    appendAuditLog(
+      currentUser?.username || 'admin@fccl.com.pk',
+      currentRole,
+      'Registered Employee Record',
+      'Assignment',
+      newEmp.employeeNumber,
+      `Added employee record ${newEmp.name} (${newEmp.employeeNumber}), ${newEmp.designation}.`
+    );
+  };
+
 
   // Real-time WebSocket simulator state
   const [isStreaming, setIsStreaming] = useState(true);
@@ -682,6 +738,8 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onOpenScannerModal={() => setIsAuditScannerOpen(true)}
+        onOpenItemCategory={() => setIsGlobalCategoryModalOpen(true)}
+        onOpenAddEmployee={() => setIsGlobalEmployeeModalOpen(true)}
         selectedPlant={selectedPlant}
         totalDevicesCount={assets.length}
         onlineDevicesCount={assets.filter((a) => a.liveStatus === 'Online').length}
@@ -760,6 +818,8 @@ export default function App() {
                 racks={racks}
                 vendors={vendors}
                 employees={employees}
+                completedPOs={purchaseOrders}
+                itemCategories={itemCategories}
                 selectedPlant={selectedPlant}
                 onAddAsset={handleAddAsset}
                 onUpdateAssetStatus={handleUpdateAssetStatus}
@@ -768,6 +828,8 @@ export default function App() {
                     prev.map((a) => (a.id === assetId ? { ...a, assignedEmployeeId: empId } : a))
                   );
                 }}
+                onSaveCategory={handleSaveCategory}
+                onSaveEmployee={handleSaveEmployee}
                 onSimulateHeartbeat={handleSimulateHeartbeat}
                 onSimulateDisconnect={handleSimulateDisconnect}
                 onSimulateHardwareChange={handleSimulateHardwareChange}
@@ -780,10 +842,13 @@ export default function App() {
                 vendors={vendors}
                 plants={plants}
                 assets={assets}
+                completedPOs={purchaseOrders}
+                itemCategories={itemCategories}
                 selectedPlant={selectedPlant}
                 onIssueSpare={handleIssueSpare}
                 onRestockItem={handleRestockItem}
                 onAddNewStockItem={handleAddNewStockItem}
+                onSaveCategory={handleSaveCategory}
                 onNavigateToVendor={(vId) => {
                   setSelectedVendorForDetail(vId);
                   setActiveTab('suppliers');
@@ -823,8 +888,10 @@ export default function App() {
                 workOrders={workOrders}
                 assets={assets}
                 plants={plants}
+                itemCategories={itemCategories}
                 selectedPlant={selectedPlant}
                 onAddWorkOrder={handleAddWorkOrder}
+                onSaveCategory={handleSaveCategory}
                 onUpdateStatus={handleUpdateWorkOrderStatus}
               />
             )}
@@ -849,6 +916,23 @@ export default function App() {
         auditFindings={auditFindings}
         onRecordFinding={handleRecordAuditFinding}
         onVerifyAndCorrect={handleVerifyAndCorrectFinding}
+      />
+
+
+      {/* Global Form F-02: Create Item Category Modal */}
+      <CreateItemCategoryModal
+        isOpen={isGlobalCategoryModalOpen}
+        onClose={() => setIsGlobalCategoryModalOpen(false)}
+        existingCategories={itemCategories}
+        onSaveCategory={handleSaveCategory}
+      />
+
+      {/* Global Form F-07: Add Employee Modal */}
+      <AddEmployeeModal
+        isOpen={isGlobalEmployeeModalOpen}
+        onClose={() => setIsGlobalEmployeeModalOpen(false)}
+        existingEmployees={employees}
+        onSaveEmployee={handleSaveEmployee}
       />
 
       {/* Clean quiet footer */}
