@@ -15,3 +15,4 @@ D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-ba
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.pdb
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.genruntimeconfig.cache
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\ref\FCCL.Inventory.Infrastructure.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.sourcelink.json

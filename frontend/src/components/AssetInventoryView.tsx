@@ -17,6 +17,7 @@ import {
   RegisterDeviceModal,
   CreateItemCategoryModal,
   AddEmployeeModal,
+  IssueDeviceModal,
 } from './forms/index.ts';
 import {
   Search,
@@ -37,6 +38,8 @@ import {
   Cpu,
   Boxes,
   Users,
+  UserCheck,
+  ChevronDown,
 } from 'lucide-react';
 
 interface AssetInventoryViewProps {
@@ -84,7 +87,24 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   // Detail / QR / Add modal states
   const [inspectAsset, setInspectAsset] = useState<Asset | null>(null);
   const [qrModalAsset, setQrModalAsset] = useState<Asset | null>(null);
+  const [issueModalAsset, setIssueModalAsset] = useState<Asset | null>(null);
+  const [openMenuAssetId, setOpenMenuAssetId] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  React.useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('.device-actions-dropdown')) {
+        setOpenMenuAssetId(null);
+      }
+    };
+    if (openMenuAssetId) {
+      document.addEventListener('mousedown', handleOutsideClick);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
+  }, [openMenuAssetId]);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -174,9 +194,9 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
 
   // Scoped counts for donut (based on plant filter but ignoring other filters for accuracy)
   const scopedForDonut = selectedPlant === 'all' ? assets : assets.filter((a) => a.plantId === selectedPlant);
-  const donutOnline  = scopedForDonut.filter((a) => a.liveStatus === 'Online').length;
+  const donutOnline = scopedForDonut.filter((a) => a.liveStatus === 'Online').length;
   const donutOffline = scopedForDonut.filter((a) => a.liveStatus === 'Offline').length;
-  const donutTotal   = scopedForDonut.length;
+  const donutTotal = scopedForDonut.length;
 
   // Export to CSV functionality (Clean: Device Number & Serial Number, no asset tag)
   const handleExportCSV = () => {
@@ -449,27 +469,24 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
         </div>
       </div>
 
-      {/* Device Table (Simple Numbering + Serial Number + Green/Orange Status) */}
+      {/* Device Table (Unique Item Code + Green/Orange Status) */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4">Device &amp; Status</th>
-                <th className="py-3 px-4">Serial Number</th>
+                <th className="py-3 px-4">Item Code &amp; Status</th>
                 <th className="py-3 px-4">Model &amp; Category</th>
                 <th className="py-3 px-4">Plant &amp; Department</th>
-                <th className="py-3 px-4">Rack Position</th>
                 <th className="py-3 px-4">Lifecycle</th>
                 <th className="py-3 px-4">Assigned Custody</th>
-                <th className="py-3 px-4 text-right">Cost (PKR)</th>
-                <th className="py-3 px-4 text-center">Inspect</th>
+                <th className="py-3 px-4 text-center">Inspect &amp; Issue</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredAssets.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="text-center py-12 text-slate-500">
+                  <td colSpan={6} className="text-center py-12 text-slate-500">
                     No devices match the selected filters.
                   </td>
                 </tr>
@@ -477,15 +494,14 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                 filteredAssets.map((asset) => {
                   const plant = plants.find((p) => p.id === asset.plantId);
                   const employee = employees.find((e) => e.id === asset.assignedEmployeeId);
-                  const deviceNum = getDeviceNumber(asset, assets);
 
                   return (
                     <tr key={asset.id} className="hover:bg-slate-50/70 transition-colors">
-                      {/* Simple Device Numbering + Online (Green) / Offline (Orange) Indicator */}
+                      {/* Device Unique Item Code + Online (Green) / Offline (Orange) Indicator */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200">
-                            #{deviceNum}
+                          <span className="px-2.5 py-1 rounded font-mono text-xs font-bold bg-slate-100 text-slate-900 border border-slate-200 shadow-2xs">
+                            {asset.assetTag}
                           </span>
 
                           {/* Online (Green) and Offline (Orange) Colors Beside the Device */}
@@ -517,11 +533,6 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                         </div>
                       </td>
 
-                      {/* Hardware Identifier: Serial Number */}
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                        {asset.serialNumber}
-                      </td>
-
                       {/* Model & Category */}
                       <td className="py-3.5 px-4 text-slate-800">
                         <div className="font-medium text-slate-900">{asset.model}</div>
@@ -534,35 +545,23 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                         <div className="text-[11px] text-slate-500">{asset.locationRoom}</div>
                       </td>
 
-                      {/* Rack Position */}
-                      <td className="py-3.5 px-4 font-mono text-slate-700">
-                        {asset.rackId && asset.rackUnitStart ? (
-                          <span className="bg-slate-100 px-1.5 py-0.5 rounded text-[11px] font-semibold text-slate-800">
-                            U{asset.rackUnitStart} - U{asset.rackUnitStart + (asset.rackUnitHeight || 1)} ({asset.rackFace || 'front'})
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">Unmounted</span>
-                        )}
-                      </td>
-
                       {/* Lifecycle Status */}
                       <td className="py-3.5 px-4">
                         <span
-                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${
-                            asset.status === 'In Use'
+                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${asset.status === 'In Use'
                               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                               : asset.status === 'Spare'
-                              ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                              : asset.status === 'In Repair'
-                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                              : 'bg-slate-100 text-slate-600 border border-slate-200'
-                          }`}
+                                ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                                : asset.status === 'In Repair'
+                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}
                         >
                           {asset.status}
                         </span>
                       </td>
 
-                      {/* Assigned Employee */}
+                      {/* Assigned Employee Custody */}
                       <td className="py-3.5 px-4 text-slate-700">
                         {employee ? (
                           <div>
@@ -571,33 +570,79 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                               {employee.employeeNumber} · {employee.department}
                             </div>
                           </div>
+                        ) : asset.assignedTo ? (
+                          <div>
+                            <div className="font-medium text-slate-900">{asset.assignedTo}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              {asset.department || 'Operations'}
+                            </div>
+                          </div>
                         ) : (
                           <span className="text-slate-400 text-[11px]">Unassigned Pool</span>
                         )}
                       </td>
 
-                      {/* Cost */}
-                      <td className="py-3.5 px-4 text-right font-mono font-medium text-slate-900 tabular-nums">
-                        {formatPKR(asset.costPKR)}
-                      </td>
-
-                      {/* Actions */}
+                      {/* Single Unified Actions Dropdown Menu */}
                       <td className="py-3.5 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
+                        <div className="relative inline-block text-left device-actions-dropdown">
                           <button
-                            onClick={() => setInspectAsset(asset)}
-                            className="p-1 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                            title="Inspect Details & Specifications"
+                            type="button"
+                            onClick={() => setOpenMenuAssetId(openMenuAssetId === asset.id ? null : asset.id)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer shadow-2xs ${openMenuAssetId === asset.id
+                                ? 'bg-[#0c4228] text-white border-[#0c4228]'
+                                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                              }`}
+                            aria-expanded={openMenuAssetId === asset.id}
+                            title="Inspect & Issue Device Options"
                           >
-                            <Eye className="w-3.5 h-3.5" />
+                            <span>Actions</span>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 transition-transform duration-150 ${openMenuAssetId === asset.id ? 'rotate-180' : ''
+                                }`}
+                            />
                           </button>
-                          <button
-                            onClick={() => setQrModalAsset(asset)}
-                            className="p-1 rounded text-slate-600 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                            title="Print Device Label & QR"
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                          </button>
+
+                          {openMenuAssetId === asset.id && (
+                            <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white shadow-2xl border border-slate-200 py-1.5 z-40 animate-in fade-in zoom-in-95 duration-100 text-left">
+                              <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1">
+                                {asset.assetTag} Options
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInspectAsset(asset);
+                                  setOpenMenuAssetId(null);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer text-left"
+                              >
+                                <Eye className="w-4 h-4 text-slate-500" />
+                                <span>View</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQrModalAsset(asset);
+                                  setOpenMenuAssetId(null);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer text-left"
+                              >
+                                <QrCode className="w-4 h-4 text-slate-500" />
+                                <span>Print Device Label &amp; QR</span>
+                              </button>
+                              <div className="my-1 border-t border-slate-100" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIssueModalAsset(asset);
+                                  setOpenMenuAssetId(null);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-[#0c4228] hover:bg-emerald-50 transition-colors cursor-pointer text-left"
+                              >
+                                <UserCheck className="w-4 h-4 text-[#0c4228]" />
+                                <span>Issue Device to Employee</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -923,6 +968,19 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Form F-04B: Issue Device to Employee Modal */}
+      <IssueDeviceModal
+        isOpen={!!issueModalAsset}
+        onClose={() => setIssueModalAsset(null)}
+        asset={issueModalAsset}
+        employees={employees}
+        plants={plants}
+        onIssue={async (assetId, empId, notes) => {
+          await onAssignAsset(assetId, empId);
+          setIssueModalAsset(null);
+        }}
+      />
     </div>
   );
 };

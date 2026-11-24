@@ -172,7 +172,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
             title="Form F-04: Register Spare Parts"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Add Spare Part</span>
+            <span>Add Spare Part</span>
           </button>
         </div>
       </div>
@@ -321,13 +321,12 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                         {/* Gauge bar */}
                         <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex">
                           <div
-                            className={`h-full rounded-full transition-all ${
-                              item.status === 'Critical Reorder'
+                            className={`h-full rounded-full transition-all ${item.status === 'Critical Reorder'
                                 ? 'bg-rose-500'
                                 : item.status === 'Low Stock'
-                                ? 'bg-amber-500'
-                                : 'bg-emerald-500'
-                            }`}
+                                  ? 'bg-amber-500'
+                                  : 'bg-emerald-500'
+                              }`}
                             style={{ width: `${Math.max(8, fillPct)}%` }}
                           />
                         </div>

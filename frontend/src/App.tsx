@@ -62,9 +62,27 @@ import {
   fetchPurchaseRequestsFromApi,
   fetchPurchaseOrdersFromApi,
   fetchStockItemsFromApi,
+  fetchVendorsFromApi,
+  fetchEmployeesFromApi,
+  fetchCategoriesFromApi,
+  createAssetApi,
+  issueAssetApi,
+  updateAssetStatusApi,
+  createWorkOrderApi,
+  createStockItemApi,
+  restockStockItemApi,
+  issueStockItemApi,
+  createVendorApi,
+  createEmployeeApi,
+  createCategoryApi,
+  createPRApi,
+  approvePRApi,
+  createPOApi,
+  completePOApi,
   checkBackendHealth,
   BackendStatus,
 } from './utils/apiService.ts';
+import { MinimizedTabsDock } from './components/forms/index.ts';
 
 export default function App() {
   // Authentication State (Starts at Login Screen)
@@ -108,6 +126,7 @@ export default function App() {
   const [isGlobalEmployeeModalOpen, setIsGlobalEmployeeModalOpen] = useState(false);
 
   const handleSaveCategory = (newCat: ItemCategory) => {
+    createCategoryApi(newCat);
     setItemCategories((prev) => {
       const existing = prev.find((c) => c.code === newCat.code);
       if (existing) {
@@ -126,6 +145,11 @@ export default function App() {
   };
 
   const handleSaveEmployee = (empData: Omit<Employee, 'id' | 'assignedAssetTags'>) => {
+    createEmployeeApi(empData).then((created) => {
+      if (created && created.id) {
+        setEmployees((prev) => [...prev.filter((e) => e.id !== created.id), created]);
+      }
+    });
     const newEmp: Employee = {
       ...empData,
       id: `emp-${Date.now()}`,
@@ -158,12 +182,15 @@ export default function App() {
       setBackendStatus(status);
 
       if (status.connected) {
-        const [apiAssets, apiWorkOrders, apiPRs, apiPOs, apiSpares] = await Promise.all([
+        const [apiAssets, apiWorkOrders, apiPRs, apiPOs, apiSpares, apiVendors, apiEmployees, apiCategories] = await Promise.all([
           fetchAssetsFromApi(),
           fetchWorkOrdersFromApi(),
           fetchPurchaseRequestsFromApi(),
           fetchPurchaseOrdersFromApi(),
           fetchStockItemsFromApi(),
+          fetchVendorsFromApi(),
+          fetchEmployeesFromApi(),
+          fetchCategoriesFromApi(),
         ]);
 
         if (apiAssets && apiAssets.length > 0) setAssets(apiAssets);
@@ -171,6 +198,9 @@ export default function App() {
         if (apiPRs && apiPRs.length > 0) setPurchaseRequests(apiPRs);
         if (apiPOs && apiPOs.length > 0) setPurchaseOrders(apiPOs);
         if (apiSpares && apiSpares.length > 0) setStockItems(apiSpares);
+        if (apiVendors && apiVendors.length > 0) setVendors(apiVendors);
+        if (apiEmployees && apiEmployees.length > 0) setEmployees(apiEmployees);
+        if (apiCategories && apiCategories.length > 0) setItemCategories(apiCategories);
       }
     }
 
@@ -265,6 +295,7 @@ export default function App() {
      ========================================================================== */
 
   const handleAddPR = (newPR: PurchaseRequest) => {
+    createPRApi(newPR);
     setPurchaseRequests((prev) => [newPR, ...prev]);
     appendAuditLog(
       currentUser?.username || 'user@fccl.com.pk',
@@ -286,19 +317,21 @@ export default function App() {
     const targetPR = purchaseRequests.find((p) => p.id === prId);
     if (!targetPR) return;
 
+    approvePRApi(prId, decision, comments);
+
     setPurchaseRequests((prev) =>
       prev.map((pr) =>
         pr.id === prId
           ? {
-              ...pr,
-              status: decision,
-              approvalDecision: {
-                decision,
-                decidedBy: currentUser?.fullName || 'Plant Admin',
-                decidedAt: new Date().toISOString(),
-                comments,
-              },
-            }
+            ...pr,
+            status: decision,
+            approvalDecision: {
+              decision,
+              decidedBy: currentUser?.fullName || 'Plant Admin',
+              decidedAt: new Date().toISOString(),
+              comments,
+            },
+          }
           : pr
       )
     );
@@ -314,6 +347,7 @@ export default function App() {
   };
 
   const handleAddPO = (newPO: PurchaseOrder, updatedPR: PurchaseRequest) => {
+    createPOApi(newPO.prId, newPO.vendorId);
     setPurchaseOrders((prev) => [newPO, ...prev]);
     setPurchaseRequests((prev) =>
       prev.map((pr) => (pr.id === updatedPR.id ? updatedPR : pr))
@@ -338,6 +372,8 @@ export default function App() {
 
     const targetPO = purchaseOrders.find((p) => p.id === poId);
     if (!targetPO) return;
+
+    completePOApi(poId);
 
     // Execute automatic hardware inventory creation
     const result = completePurchaseOrder(
@@ -478,6 +514,7 @@ export default function App() {
     assetTag: string,
     reason: string
   ) => {
+    issueStockItemApi(stockId, quantity, assetTag, reason);
     const item = stockItems.find((s) => s.id === stockId);
     if (!item) return;
 
@@ -488,10 +525,10 @@ export default function App() {
       prev.map((s) =>
         s.id === stockId
           ? {
-              ...s,
-              currentStock: newStock,
-              status: newStatus,
-            }
+            ...s,
+            currentStock: newStock,
+            status: newStatus,
+          }
           : s
       )
     );
@@ -508,6 +545,7 @@ export default function App() {
 
   // Store Officer: Restock Item
   const handleRestockItem = (stockId: string, quantity: number, poNumber: string, newMinThreshold?: number) => {
+    restockStockItemApi(stockId, quantity, poNumber, newMinThreshold);
     const item = stockItems.find((s) => s.id === stockId);
     if (!item) return;
 
@@ -519,12 +557,12 @@ export default function App() {
       prev.map((s) =>
         s.id === stockId
           ? {
-              ...s,
-              currentStock: newStock,
-              minThreshold: updatedThreshold,
-              status: newStatus,
-              lastRestocked: new Date().toISOString().split('T')[0],
-            }
+            ...s,
+            currentStock: newStock,
+            minThreshold: updatedThreshold,
+            status: newStatus,
+            lastRestocked: new Date().toISOString().split('T')[0],
+          }
           : s
       )
     );
@@ -541,6 +579,7 @@ export default function App() {
 
   // Add new stock item
   const handleAddNewStockItem = (newItem: Omit<StockItem, 'id' | 'status' | 'lastRestocked'>) => {
+    createStockItemApi(newItem);
     const status = calculateStockHealth(newItem.currentStock, newItem.minThreshold, newItem.reorderPoint);
     const fullItem: StockItem = {
       ...newItem,
@@ -562,6 +601,7 @@ export default function App() {
 
   // Register Asset
   const handleAddAsset = (newAssetData: Omit<Asset, 'id' | 'liveStatus'>) => {
+    createAssetApi(newAssetData);
     const nextNum = assets.length + 1;
     const newAsset: Asset = {
       ...newAssetData,
@@ -584,6 +624,7 @@ export default function App() {
 
   // Update Asset Lifecycle Status
   const handleUpdateAssetStatus = (assetId: string, status: AssetLifecycleStatus) => {
+    updateAssetStatusApi(assetId, status);
     const asset = assets.find((a) => a.id === assetId);
     if (!asset) return;
 
@@ -603,6 +644,7 @@ export default function App() {
 
   // Add Vendor
   const handleAddVendor = (vendorData: Omit<Vendor, 'id'>) => {
+    createVendorApi(vendorData);
     const newVendor: Vendor = {
       ...vendorData,
       id: `ven-${Date.now()}`,
@@ -620,6 +662,7 @@ export default function App() {
 
   // Add Work Order
   const handleAddWorkOrder = (orderData: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'>) => {
+    createWorkOrderApi(orderData);
     const num = `WO-HTR-2026-${Math.floor(Math.random() * 890 + 100)}`;
     const newOrder: WorkOrder = {
       ...orderData,
@@ -648,10 +691,10 @@ export default function App() {
       prev.map((w) =>
         w.id === orderId
           ? {
-              ...w,
-              status,
-              completedAt: status === 'Completed' || status === 'Resolved' || status === 'Closed' ? new Date().toISOString() : w.completedAt,
-            }
+            ...w,
+            status,
+            completedAt: status === 'Completed' || status === 'Resolved' || status === 'Closed' ? new Date().toISOString() : w.completedAt,
+          }
           : w
       )
     );
@@ -700,10 +743,10 @@ export default function App() {
       prev.map((a) =>
         a.assetTag === finding.assetTag
           ? {
-              ...a,
-              locationRoom: finding.scannedLocation,
-              status: finding.scannedStatus,
-            }
+            ...a,
+            locationRoom: finding.scannedLocation,
+            status: finding.scannedStatus,
+          }
           : a
       )
     );
@@ -786,23 +829,25 @@ export default function App() {
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {/* Backend Connectivity Status Bar */}
-        <div className="mb-4 flex items-center justify-between bg-slate-900 border border-slate-800 text-slate-300 text-xs px-3.5 py-2 rounded-lg shadow-sm">
-          <div className="flex items-center space-x-2">
+        <div className="mb-4 flex flex-wrap items-center justify-between bg-slate-900 border border-slate-800 text-slate-300 text-xs px-4 py-2.5 rounded-lg shadow-sm gap-2">
+          <div className="flex items-center space-x-2.5">
             <span className={`w-2 h-2 rounded-full ${backendStatus?.connected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
             <span className="font-semibold text-slate-200">
-              {backendStatus?.connected ? 'Live Backend Connected' : 'Standalone In-Memory Mode'}
+              {backendStatus?.connected ? 'Live .NET 9 Backend Connected' : 'Offline In-Memory Mode'}
             </span>
             <span className="text-slate-500">•</span>
             <span className="text-slate-400">
               {backendStatus?.connected
-                ? '.NET 9 API (Port 5140) + Mock Service Gateway (Port 4000)'
+                ? '.NET 9 Engine (Port 5140) • db.json File Persistence Active'
                 : 'Local mock fallback active'}
             </span>
           </div>
-          <div className="hidden sm:flex items-center space-x-3 text-slate-400 font-mono text-[11px]">
-            <span>Assets: {assets.length}</span>
+          <div className="flex items-center space-x-3 text-slate-400 font-mono text-[11px]">
+            <span>Assets: <strong className="text-slate-200 font-bold">{assets.length}</strong></span>
             <span>•</span>
-            <span>Work Orders: {workOrders.length}</span>
+            <span>Work Orders: <strong className="text-slate-200 font-bold">{workOrders.length}</strong></span>
+            <span>•</span>
+            <span>Spares: <strong className="text-slate-200 font-bold">{stockItems.length}</strong></span>
           </div>
         </div>
 
@@ -880,9 +925,46 @@ export default function App() {
                 selectedPlant={selectedPlant}
                 onAddAsset={handleAddAsset}
                 onUpdateAssetStatus={handleUpdateAssetStatus}
-                onAssignAsset={(assetId, empId) => {
+                onAssignAsset={async (assetId, empId) => {
+                  const targetEmp = employees.find((e) => e.id === empId);
+                  const targetAsset = assets.find((a) => a.id === assetId);
+                  await issueAssetApi(assetId, empId);
+
                   setAssets((prev) =>
-                    prev.map((a) => (a.id === assetId ? { ...a, assignedEmployeeId: empId } : a))
+                    prev.map((a) =>
+                      a.id === assetId
+                        ? {
+                          ...a,
+                          assignedEmployeeId: empId,
+                          assignedTo: targetEmp?.name || a.assignedTo,
+                          department: targetEmp?.department || a.department,
+                          status: 'In Use',
+                          custodyStatus: 'Assigned',
+                        }
+                        : a
+                    )
+                  );
+
+                  if (targetEmp && targetAsset) {
+                    setEmployees((prev) =>
+                      prev.map((e) =>
+                        e.id === empId
+                          ? {
+                            ...e,
+                            assignedAssetTags: Array.from(new Set([...(e.assignedAssetTags || []), targetAsset.assetTag])),
+                          }
+                          : e
+                      )
+                    );
+                  }
+
+                  appendAuditLog(
+                    currentUser?.username || 'admin@fccl.com.pk',
+                    currentRole,
+                    'Issued Device',
+                    'Asset',
+                    targetAsset?.assetTag || assetId,
+                    `Device issued to ${targetEmp?.name || empId} (${targetEmp?.department || 'Operations'}).`
                   );
                 }}
                 onSaveCategory={handleSaveCategory}
@@ -1007,6 +1089,8 @@ export default function App() {
           </div>
         </div>
       </footer>
+      {/* Persistent Dock for Minimized Form Tabs */}
+      <MinimizedTabsDock />
     </div>
   );
 }

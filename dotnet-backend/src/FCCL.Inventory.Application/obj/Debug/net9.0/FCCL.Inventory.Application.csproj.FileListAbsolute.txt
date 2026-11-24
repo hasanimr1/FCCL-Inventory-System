@@ -13,3 +13,4 @@ D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-ba
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\refint\FCCL.Inventory.Application.dll
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.pdb
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\ref\FCCL.Inventory.Application.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.sourcelink.json

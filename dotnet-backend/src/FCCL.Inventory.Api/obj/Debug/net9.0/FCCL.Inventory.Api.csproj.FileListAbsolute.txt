@@ -176,3 +176,4 @@ D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-ba
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\obj\Debug\net9.0\FCCL.Inventory.Api.genruntimeconfig.cache
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\obj\Debug\net9.0\ref\FCCL.Inventory.Api.dll
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\bin\Debug\net9.0\Microsoft.EntityFrameworkCore.InMemory.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\obj\Debug\net9.0\FCCL.Inventory.Api.sourcelink.json

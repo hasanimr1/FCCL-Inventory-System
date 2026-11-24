@@ -73,6 +73,9 @@ export interface Asset {
   rackFace?: 'front' | 'rear';
   status: AssetLifecycleStatus;
   assignedEmployeeId?: string;
+  assignedTo?: string;
+  department?: string;
+  custodyStatus?: string;
   purchaseDate: string; // YYYY-MM-DD
   warrantyEnd: string; // YYYY-MM-DD
   costPKR: number;

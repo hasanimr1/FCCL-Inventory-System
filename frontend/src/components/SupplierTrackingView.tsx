@@ -126,7 +126,7 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
           title="Form F-06: Add Vendor"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>+ Add Vendor</span>
+          <span>Add Vendor</span>
         </button>
       </div>
 
@@ -157,11 +157,10 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
                     setActiveVendorId(vendor.id);
                     if (onSelectVendor) onSelectVendor(vendor.id);
                   }}
-                  className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all ${
-                    isSelected
+                  className={`p-3.5 rounded-xl border text-left cursor-pointer transition-all ${isSelected
                       ? 'bg-white border-slate-900 shadow-sm ring-1 ring-slate-900'
                       : 'bg-white border-slate-200 hover:border-slate-300'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-start justify-between">
                     <div>
@@ -267,9 +266,8 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
                           <div className="text-right">
                             <span className="font-mono font-bold">{formatPKR(po.totalPKR)}</span>
                             <span
-                              className={`block text-[10px] font-bold ${
-                                po.orderStatus === 'Completed' ? 'text-emerald-700' : 'text-blue-700'
-                              }`}
+                              className={`block text-[10px] font-bold ${po.orderStatus === 'Completed' ? 'text-emerald-700' : 'text-blue-700'
+                                }`}
                             >
                               {po.orderStatus}
                             </span>

@@ -6,4 +6,5 @@ export * from './RegisterSparePartModal.tsx';
 export * from './CreateWorkOrderModal.tsx';
 export * from './AddVendorModal.tsx';
 export * from './AddEmployeeModal.tsx';
+export * from './IssueDeviceModal.tsx';
 export * from './PurchaseOrderSelectorModal.tsx';

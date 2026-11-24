@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FCCL Inventory Platform — Backend Architecture Guide</title>
+  <style>
+    @media print {
+      body { font-size: 11pt; color: #111; }
+      .no-print { display: none; }
+      .page-break { page-break-before: always; }
+      a { color: #111; text-decoration: none; }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.6;
+      color: #1e293b;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 30px 20px;
+      background-color: #ffffff;
+    }
+    h1 {
+      font-size: 2.2rem;
+      color: #0f172a;
+      border-bottom: 3px solid #0284c7;
+      padding-bottom: 12px;
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: 1.5rem;
+      color: #0369a1;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 6px;
+      margin-top: 36px;
+    }
+    h3 {
+      font-size: 1.2rem;
+      color: #0f172a;
+      margin-top: 24px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .badge-dotnet { background: #e0e7ff; color: #3730a3; }
+    .badge-node { background: #dcfce7; color: #166534; }
+    .badge-react { background: #e0f2fe; color: #0369a1; }
+    .meta-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-bottom: 25px;
+      font-size: 0.95rem;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid #0284c7;
+      border-radius: 6px;
+      padding: 14px 18px;
+      margin: 15px 0;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+      font-size: 0.95rem;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 10px 14px;
+      text-align: left;
+    }
+    th {
+      background-color: #f1f5f9;
+      color: #0f172a;
+      font-weight: 600;
+    }
+    tr:nth-child(even) {
+      background-color: #f8fafc;
+    }
+    code {
+      background-color: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: Consolas, Monaco, "Courier New", Courier, monospace;
+      font-size: 0.9em;
+      color: #0969da;
+    }
+    pre {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 14px 18px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-family: Consolas, Monaco, "Courier New", Courier, monospace;
+      font-size: 0.9rem;
+      line-height: 1.45;
+    }
+    .diagram-box {
+      background: #f8fafc;
+      border: 2px dashed #94a3b8;
+      border-radius: 8px;
+      padding: 18px;
+      margin: 20px 0;
+      font-family: Consolas, monospace;
+      font-size: 0.85rem;
+      white-space: pre;
+      overflow-x: auto;
+      color: #0f172a;
+    }
+    .btn-print {
+      background: #0284c7;
+      color: white;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      margin-bottom: 20px;
+    }
+    .btn-print:hover { background: #0369a1; }
+  </style>
+</head>
+<body>
+
+  <div class="no-print" style="text-align: right;">
+    <button class="btn-print" onclick="window.print()">🖨️ Print / Save as PDF</button>
+  </div>
+
+  <h1>FCCL Inventory Platform — Backend Architecture Guide</h1>
+  
+  <div class="meta-box">
+    <strong>Document Version:</strong> 1.0 &nbsp;|&nbsp; 
+    <strong>Date:</strong> November 2026 &nbsp;|&nbsp; 
+    <strong>System Scope:</strong> ASP.NET Core 9 Web API + Express Mock Service + React Frontend
+  </div>
+
+  <h2>1. High-Level Big Picture: How Everything Fits Together</h2>
+  <p>
+    Think of the FCCL Inventory system like an industrial manufacturing facility with a central reception desk and specialized departments:
+  </p>
+
+  <div class="diagram-box">
+[ FRONTEND UI (React / Vite) ]
+          │ (Port 3000)
+          ▼
+[ .NET 9 API GATEWAY (Port 5140) ] ──── Primary Authority & Persistence
+   │                     │
+   │ (Handled directly)   │ (Forwarded via Reverse Proxy)
+   ▼                     ▼
+[ EF Core Database ]   [ EXPRESS MOCK BACKEND (Port 4000) ]
+- Plants               - Partial Password Authentication
+- Assets               - Purchase Requests (PR) & Purchase Orders (PO)
+- Work Orders          - Spare Parts Restock & Issuance
+- Audit Logs
+  </div>
+
+  <ul>
+    <li><strong>Frontend (Port 3000):</strong> The web user interface where plant engineers, store officers, and admins log in, view servers, and manage assets.</li>
+    <li><strong>.NET Backend (Port 5140):</strong> The official, enterprise-grade backend built with Microsoft ASP.NET Core 9 and Clean Architecture. It is the single entry point for all API requests.</li>
+    <li><strong>Mock Backend (Port 4000):</strong> A lightweight TypeScript/Express service that contains prototype business logic (like partial password hashing and PR approval chains) while those features are progressively migrated to .NET.</li>
+    <li><strong>The Hybrid Gateway:</strong> The .NET backend intercepts all calls. If it has a controller for it (like Assets or Work Orders), it answers directly. If it's a prototype feature (like Auth or Procurement), it quietly forwards the request to the Mock Backend, gets the answer, and passes it back to the frontend.</li>
+  </ul>
+
+  <h2>2. The .NET Backend (Clean Architecture Breakdown)</h2>
+  <p>
+    The .NET backend is built following <strong>Clean Architecture</strong> (also called Onion Architecture). Code is organized into 4 concentric layers with strict dependency rules: outer layers depend on inner layers, never the reverse.
+  </p>
+
+  <div class="card">
+    <h3>A. Domain Layer (<code>FCCL.Inventory.Domain</code>)</h3>
+    <p><strong>What it is:</strong> The absolute core of the application. Contains pure C# classes representing physical and operational entities at FCCL. It has zero external dependencies.</p>
+    <ul>
+      <li><code>Plant.cs</code>: Represents the physical cement factories (Hattar Plant 1, Nizampur Complex, Wah Site, Pezu Plant).</li>
+      <li><code>Asset.cs</code>: Physical IT and industrial hardware (Servers, Switches, PCs, UPS, SAN Storage) with serial numbers, asset tags, costs, warranty dates, and specs.</li>
+      <li><code>WorkOrder.cs</code>: Maintenance tickets linked to assets (e.g. "Replace RAM module"), tracking status, priority, cost, and hours spent.</li>
+      <li><code>Employee.cs</code>: FCCL staff members assigned to assets or reporting tickets.</li>
+      <li><code>SparePart.cs</code>: Warehouse inventory (DDR5 RAM, NVMe SSDs, Fiber SFP+ transceivers) with minimum threshold limits.</li>
+      <li><code>StockTransaction.cs</code>: Ledger recording receipts, issues, returns, or transfers.</li>
+      <li><code>AuditLog.cs</code>: Immutable record of who changed what, when, and from what role.</li>
+      <li><code>IPlantScoped.cs</code>: Interface ensuring multi-tenant isolation per plant.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>B. Application Layer (<code>FCCL.Inventory.Application</code>)</h3>
+    <p><strong>What it is:</strong> The orchestrator of business logic. It defines contracts (interfaces), Data Transfer Objects (DTOs), and service workflows.</p>
+    <ul>
+      <li><code>IAuditTrailService.cs</code>: Contract for querying and logging system activity.</li>
+      <li><code>AuditTrailService.cs</code>: Implements audit log queries with date-range and plant filtering.</li>
+      <li><code>AuditLogDto.cs</code>: Formats audit data cleanly for client responses without leaking raw database structures.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>C. Infrastructure Layer (<code>FCCL.Inventory.Infrastructure</code>)</h3>
+    <p><strong>What it is:</strong> The technical engine handling database access, external communication, and configuration.</p>
+    <ul>
+      <li><code>FCCLDbContext.cs</code>: Entity Framework Core database context mapping domain entities to tables with unique indexes and decimal precision rules.</li>
+      <li><code>ApplicationDbContext.cs</code>: Extended DbContext featuring ASP.NET Core Identity tables and automatic plant-isolation query filters.</li>
+      <li><code>DbInitializer.cs</code>: Automatic seeder. When the backend starts, if the database is empty, it populates all 4 FCCL plants, 5 employees, 12 production servers and switches, active work orders, and spare parts.</li>
+      <li><code>DependencyInjection.cs</code>: Smart configuration. When SQL Server is not installed or when <code>"UseInMemoryDatabase": true</code>, it falls back to <code>UseInMemoryDatabase("FCCLInventoryDb")</code> to ensure zero runtime crashes.</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>D. API Layer (<code>FCCL.Inventory.Api</code>)</h3>
+    <p><strong>What it is:</strong> The public HTTP front door receiving requests from the browser, validating inputs, and returning JSON.</p>
+    <ul>
+      <li><code>AssetsController.cs</code>: Endpoints for listing, creating, and updating assets.</li>
+      <li><code>WorkOrdersController.cs</code>: Endpoints for maintenance tickets and work orders.</li>
+      <li><code>AuditTrailController.cs</code>: Query endpoint for compliance audit records.</li>
+      <li><code>Program.cs</code>: Sets up CORS, Swagger API docs, database seeding, and the Reverse Proxy Gateway.</li>
+    </ul>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h2>3. The Mock Backend (Node.js & Express)</h2>
+  <p>
+    The Mock Backend (<code>mock-backend/server.ts</code>) is a lightweight Express server on port 4000 containing functional business prototypes:
+  </p>
+
+  <div class="card">
+    <h3>A. Authentication & Partial Password Engine</h3>
+    <p>FCCL implements a security feature where users never send full passwords over the wire:</p>
+    <ol>
+      <li>User enters their username (e.g. <code>admin@fccl.com.pk</code>).</li>
+      <li>The server randomly selects 3 digit positions (e.g. [2, 4, 6]) and returns a 5-minute <code>challengeToken</code>.</li>
+      <li>The user inputs only those 3 digits.</li>
+      <li>The server validates each digit against SHA-256 position hashes and returns a signed JWT.</li>
+      <li>Includes 15-minute account lockout after 3 consecutive failed attempts.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h3>B. Procurement Lifecycle (PR to PO to Asset)</h3>
+    <ul>
+      <li><code>POST /api/procurement/prs</code>: Employees submit Purchase Requests for needed hardware.</li>
+      <li><code>POST /api/procurement/prs/:id/approve</code>: Restricted strictly to Admins and Plant Admins.</li>
+      <li><code>POST /api/procurement/pos</code>: Generates an official Purchase Order for an authorized vendor.</li>
+      <li><code>POST /api/procurement/pos/:id/complete</code>: When goods are received, it <strong>automatically creates new Asset records</strong> in the Hardware Register!</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h3>C. Spare Parts Inventory</h3>
+    <ul>
+      <li><code>GET /api/spare-parts</code>: Lists inventory with calculated stock health (<code>Optimal</code>, <code>Low Stock</code>, <code>Critical Reorder</code>).</li>
+      <li><code>POST /api/spare-parts/:id/restock</code>: Restocks items and logs transaction history.</li>
+      <li><code>POST /api/spare-parts/:id/issue</code>: Deducts parts for maintenance, preventing negative stock.</li>
+    </ul>
+  </div>
+
+  <h2>4. Summary Reference Table</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Layer</th>
+        <th>Technology</th>
+        <th>Port</th>
+        <th>Primary Responsibility</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Frontend</strong></td>
+        <td>React 18, Vite, Tailwind CSS</td>
+        <td><code>3000</code></td>
+        <td>User Interface, visual rack manager, live telemetry simulator, dashboards</td>
+      </tr>
+      <tr>
+        <td><strong>Primary Backend</strong></td>
+        <td>ASP.NET Core 9, C#</td>
+        <td><code>5140</code></td>
+        <td>Main API Gateway, Swagger UI, EF Core Database, Assets, Work Orders</td>
+      </tr>
+      <tr>
+        <td><strong>Mock Service</strong></td>
+        <td>Node.js, Express, TypeScript</td>
+        <td><code>4000</code></td>
+        <td>Partial password challenge, PR/PO workflows, spare parts management</td>
+      </tr>
+      <tr>
+        <td><strong>Persistence</strong></td>
+        <td>EF Core In-Memory / SQL Server</td>
+        <td>Internal</td>
+        <td>Data storage for plants, hardware, maintenance records, and audit logs</td>
+      </tr>
+    </tbody>
+  </table>
+
+</body>
+</html>

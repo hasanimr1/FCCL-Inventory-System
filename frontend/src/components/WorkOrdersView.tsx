@@ -120,7 +120,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
             title="Form F-05: Create Work Order"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Create Work Order</span>
+            <span>Create Work Order</span>
           </button>
         </div>
       </div>
@@ -189,13 +189,12 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                     </div>
 
                     <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                        order.priority === 'Critical'
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${order.priority === 'Critical'
                           ? 'bg-rose-50 text-rose-700 border border-rose-200'
                           : order.priority === 'High'
-                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
                     >
                       {order.priority}
                     </span>

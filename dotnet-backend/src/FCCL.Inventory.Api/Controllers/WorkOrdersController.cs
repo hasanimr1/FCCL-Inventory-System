@@ -1,7 +1,6 @@
-using FCCL.Inventory.Domain.Entities;
-using FCCL.Inventory.Infrastructure.Persistence;
+using System.Text.Json.Nodes;
+using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace FCCL.Inventory.Api.Controllers;
 
@@ -9,61 +8,99 @@ namespace FCCL.Inventory.Api.Controllers;
 [Route("api/[controller]")]
 public class WorkOrdersController : ControllerBase
 {
-    private readonly FCCLDbContext _context;
+    private readonly JsonDatabaseService _db;
 
-    public WorkOrdersController(FCCLDbContext context)
+    public WorkOrdersController(JsonDatabaseService db)
     {
-        _context = context;
+        _db = db;
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<WorkOrder>>> GetWorkOrders([FromQuery] string? plantId)
+    public IActionResult GetWorkOrders([FromQuery] string? plantId)
     {
-        var query = _context.WorkOrders.AsQueryable();
+        var orders = _db.GetCollection("workOrders");
+        var result = new JsonArray();
 
-        if (!string.IsNullOrWhiteSpace(plantId) && Guid.TryParse(plantId, out var pId))
+        foreach (var node in orders)
         {
-            query = query.Where(w => w.PlantId == pId);
+            if (node is not JsonObject wo) continue;
+
+            if (!string.IsNullOrWhiteSpace(plantId) && !plantId.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                var pId = wo["plantId"]?.ToString();
+                if (!string.Equals(pId, plantId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            result.Add(JsonNode.Parse(wo.ToJsonString()));
         }
 
-        return await query.ToListAsync();
+        return Ok(result);
     }
 
     [HttpGet("{id}")]
-    public async Task<ActionResult<WorkOrder>> GetWorkOrder(int id)
+    public IActionResult GetWorkOrder(string id)
     {
-        var order = await _context.WorkOrders.FindAsync(id);
+        var order = _db.GetItem("workOrders", w =>
+            string.Equals(w["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(w["workOrderNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+
         if (order == null)
         {
-            return NotFound(new { error = $"WorkOrder with id {id} not found" });
+            return NotFound(new { error = $"Work order with id '{id}' not found." });
         }
-        return order;
+
+        return Ok(order);
     }
 
     [HttpPost]
-    public async Task<ActionResult<WorkOrder>> CreateWorkOrder([FromBody] WorkOrder workOrder)
+    public IActionResult CreateWorkOrder([FromBody] JsonObject workOrder)
     {
-        _context.WorkOrders.Add(workOrder);
-        await _context.SaveChangesAsync();
-        return CreatedAtAction(nameof(GetWorkOrder), new { id = workOrder.Id }, workOrder);
+        if (workOrder["id"] == null || string.IsNullOrWhiteSpace(workOrder["id"]?.ToString()))
+        {
+            workOrder["id"] = $"wo-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+        }
+
+        if (workOrder["workOrderNumber"] == null || string.IsNullOrWhiteSpace(workOrder["workOrderNumber"]?.ToString()))
+        {
+            workOrder["workOrderNumber"] = $"WO-HTR-{DateTime.UtcNow.Year}-{new Random().Next(100, 999)}";
+        }
+
+        if (workOrder["createdAt"] == null)
+        {
+            workOrder["createdAt"] = DateTime.UtcNow.ToString("o");
+        }
+
+        var added = _db.AddItem("workOrders", workOrder);
+        return CreatedAtAction(nameof(GetWorkOrder), new { id = added["id"]?.ToString() }, added);
     }
 
     [HttpPut("{id}")]
-    public async Task<IActionResult> UpdateWorkOrder(int id, [FromBody] WorkOrder workOrder)
+    public IActionResult UpdateWorkOrder(string id, [FromBody] JsonObject updatedFields)
     {
-        if (id != workOrder.Id)
+        bool success = _db.UpdateItem("workOrders",
+            w => string.Equals(w["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(w["workOrderNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase),
+            existing =>
+            {
+                foreach (var kvp in updatedFields)
+                {
+                    if (kvp.Key.Equals("id", StringComparison.OrdinalIgnoreCase)) continue;
+                    existing[kvp.Key] = kvp.Value != null ? JsonNode.Parse(kvp.Value.ToJsonString()) : null;
+                }
+            });
+
+        if (!success)
         {
-            return BadRequest(new { error = "ID mismatch" });
+            return NotFound(new { error = $"Work order with id '{id}' not found." });
         }
 
-        var existing = await _context.WorkOrders.FindAsync(id);
-        if (existing == null)
-        {
-            return NotFound(new { error = $"WorkOrder with id {id} not found" });
-        }
+        var order = _db.GetItem("workOrders", w =>
+            string.Equals(w["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(w["workOrderNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
 
-        _context.Entry(existing).CurrentValues.SetValues(workOrder);
-        await _context.SaveChangesAsync();
-        return Ok(existing);
+        return Ok(order);
     }
 }

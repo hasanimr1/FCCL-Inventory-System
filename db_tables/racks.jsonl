@@ -1,0 +1,5 @@
+{"id":"rack-h1-server","plantId":"plant-1","name":"Rack A01 — Main Production Servers","locationRoom":"Datacenter Room 101, Main Admin","uHeight":42,"maxPowerWatts":8000,"maxWeightKg":950,"direction":"bottom-up"}
+{"id":"rack-h1-net","plantId":"plant-1","name":"Rack A02 — Core Telecom & Distribution","locationRoom":"Comms Room 102, Main Admin","uHeight":42,"maxPowerWatts":4500,"maxWeightKg":650,"direction":"bottom-up"}
+{"id":"rack-nz-server","plantId":"plant-2","name":"Rack N01 — SCADA & Database Node","locationRoom":"Plant 2 Control Center, Server Hall","uHeight":42,"maxPowerWatts":7500,"maxWeightKg":900,"direction":"bottom-up"}
+{"id":"rack-wah-scada","plantId":"plant-3","name":"Rack W01 — Weighbridge & Process IT","locationRoom":"Weighbridge Control Room, Wah","uHeight":42,"maxPowerWatts":4000,"maxWeightKg":500,"direction":"bottom-up"}
+{"id":"rack-pzu-cluster","plantId":"plant-4","name":"Rack P01 — Southern Clinker DCS Rack","locationRoom":"Pezu Plant CCR Datacenter","uHeight":48,"maxPowerWatts":9000,"maxWeightKg":1100,"direction":"bottom-up"}
