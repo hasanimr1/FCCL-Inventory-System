@@ -1,9 +1,10 @@
+{"code":"CAT-QRS","name":"QR Scanner","description":"Used to scan QR codes during edit."}
 {"code":"CAT-SPP","name":"Spare Parts","description":"Mouse"}
 {"code":"CAT-IBR","name":"Vibration Sensor","description":"Kiln roller bearing sensor"}
 {"code":"CAT-VIB","name":"Vibration Monitor Unit","description":"Rotary kiln vibration telemetry"}
 {"code":"CAT-LAP","name":"Laptops","description":"Device"}
-{"code":"CAT-SVR","name":"Servers & Compute Nodes","description":"Enterprise rackmount and blade servers."}
-{"code":"CAT-NET","name":"Network Switches & Routers","description":"Core and edge industrial networking gear."}
-{"code":"CAT-WRK","name":"Workstations & PCs","description":"Control room and engineering desktops."}
-{"code":"CAT-PWR","name":"Power & UPS Backup","description":"Datacenter UPS and redundant battery arrays."}
-{"code":"CAT-SAN","name":"Storage & SAN Arrays","description":"All-flash NVMe and iSCSI storage arrays."}
+{"code":"CAT-SVR","name":"Servers \u0026 Compute Nodes","description":"Enterprise rackmount and blade servers."}
+{"code":"CAT-NET","name":"Network Switches \u0026 Routers","description":"Core and edge industrial networking gear."}
+{"code":"CAT-WRK","name":"Workstations \u0026 PCs","description":"Control room and engineering desktops."}
+{"code":"CAT-PWR","name":"Power \u0026 UPS Backup","description":"Datacenter UPS and redundant battery arrays."}
+{"code":"CAT-SAN","name":"Storage \u0026 SAN Arrays","description":"All-flash NVMe and iSCSI storage arrays."}

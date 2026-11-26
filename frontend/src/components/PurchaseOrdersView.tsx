@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   PlantId,
   UserRole,
@@ -10,6 +10,7 @@ import {
   PurchaseRequestItem,
   PurchaseOrderItem,
   POStatus,
+  ItemCategory,
 } from '../types/inventory.ts';
 import { formatPKR } from '../utils/inventoryRules.ts';
 import { hasPermission } from '../utils/rbac.ts';
@@ -40,13 +41,14 @@ import {
   Server,
   FileCheck2,
 } from 'lucide-react';
-import { CreatePurchaseRequestModal } from './forms/index.ts';
+import { CreatePurchaseRequestModal, RegisterDeviceModal } from './forms/index.ts';
 
 interface PurchaseOrdersViewProps {
   purchaseRequests: PurchaseRequest[];
   purchaseOrders: PurchaseOrder[];
   vendors: Vendor[];
   assets: Asset[];
+  itemCategories?: ItemCategory[];
   selectedPlant: PlantId | 'all';
   currentRole: UserRole;
   currentUserName: string;
@@ -54,8 +56,11 @@ interface PurchaseOrdersViewProps {
   onApprovePR: (prId: string, decision: 'Approved' | 'Rejected', comments?: string) => void;
   onAddPO: (po: PurchaseOrder, updatedPR: PurchaseRequest) => void;
   onCompletePO: (poId: string) => void;
+  onRegisterAsset?: (asset: Omit<Asset, 'id' | 'liveStatus'>) => void;
   onNavigateToAssets: () => void;
   onNavigateToVendor: (vendorId: string) => void;
+  initialSelectedPOId?: string;
+  onClearInitialPO?: () => void;
 }
 
 export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
@@ -63,6 +68,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   purchaseOrders,
   vendors,
   assets,
+  itemCategories = [],
   selectedPlant,
   currentRole,
   currentUserName,
@@ -70,15 +76,30 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   onApprovePR,
   onAddPO,
   onCompletePO,
+  onRegisterAsset,
   onNavigateToAssets,
   onNavigateToVendor,
+  initialSelectedPOId,
+  onClearInitialPO,
 }) => {
   const [activeSubTab, setActiveSubTab] = useState<'requests' | 'orders' | 'approval_queue'>('requests');
   const [searchQuery, setSearchQuery] = useState('');
   const [isPRModalOpen, setIsPRModalOpen] = useState(false);
   const [selectedPOForDetail, setSelectedPOForDetail] = useState<PurchaseOrder | null>(null);
   const [selectedPRForPO, setSelectedPRForPO] = useState<PurchaseRequest | null>(null);
+  const [poToInduct, setPoToInduct] = useState<PurchaseOrder | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  useEffect(() => {
+    if (initialSelectedPOId) {
+      const target = purchaseOrders.find((po) => po.id === initialSelectedPOId || po.orderNo === initialSelectedPOId);
+      if (target) {
+        setActiveSubTab('orders');
+        setSelectedPOForDetail(target);
+      }
+      if (onClearInitialPO) onClearInitialPO();
+    }
+  }, [initialSelectedPOId, purchaseOrders, onClearInitialPO]);
 
   // New PR Form State
   const [prTitle, setPrTitle] = useState('');
@@ -247,16 +268,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   };
 
   const handleCompletePOClick = (po: PurchaseOrder) => {
-    try {
-      onCompletePO(po.id);
-      setSelectedPOForDetail(null);
-      setFeedbackBanner({
-        type: 'success',
-        message: `Purchase Order ${po.orderNo} marked as COMPLETED! All ordered hardware items have been automatically registered in the Hardware Register (Assets).`,
-      });
-    } catch (err: any) {
-      setFeedbackBanner({ type: 'error', message: err.message });
-    }
+    setSelectedPOForDetail(null);
+    setPoToInduct(po);
   };
 
   return (
@@ -651,10 +664,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           Detailed Purchase Order Modal (Formatted exactly as ORDER FORM image!)
           ========================================================================= */}
       {selectedPOForDetail && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full border border-slate-300 overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full border border-slate-300 overflow-hidden my-4 max-h-[90vh] flex flex-col">
             {/* Header: Forest Green Banner matching uploaded image */}
-            <div className="bg-[#006633] text-white py-4 px-6 flex items-center justify-between">
+            <div className="bg-[#006633] text-white py-4 px-6 flex items-center justify-between shrink-0">
               <h2 className="text-2xl font-black tracking-widest uppercase">ORDER FORM</h2>
               <button
                 onClick={() => setSelectedPOForDetail(null)}
@@ -664,7 +677,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               </button>
             </div>
 
-            <div className="p-6 space-y-6 text-slate-900">
+            <div className="p-6 space-y-6 text-slate-900 overflow-y-auto flex-1">
               {/* CUSTOMER INFORMATION + Top Boxes */}
               <div>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-3">
@@ -974,12 +987,35 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       />
 
       {/* =========================================================================
+          Form F-03: Register Device Modal in PO Mode (Bug 4: Prompt per-device SN & specs)
+          ========================================================================= */}
+      {poToInduct && onRegisterAsset && (
+        <RegisterDeviceModal
+          isOpen={!!poToInduct}
+          onClose={() => setPoToInduct(null)}
+          completedPOs={purchaseOrders}
+          vendors={vendors}
+          itemCategories={itemCategories}
+          initialPoNo={poToInduct.orderNo}
+          onRegisterAsset={onRegisterAsset}
+          onPOCompleted={(poId) => {
+            onCompletePO(poId);
+            setFeedbackBanner({
+              type: 'success',
+              message: `Purchase Order ${poToInduct.orderNo} completed and devices registered with serial numbers & specifications!`,
+            });
+            setPoToInduct(null);
+          }}
+        />
+      )}
+
+      {/* =========================================================================
           Generate Purchase Order Modal (Pre-fills Vendor from Supplier records)
           ========================================================================= */}
       {selectedPRForPO && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-300 overflow-hidden my-6">
-            <div className="bg-[#006633] text-white py-3.5 px-6 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-300 overflow-hidden my-4 max-h-[90vh] flex flex-col">
+            <div className="bg-[#006633] text-white py-3.5 px-6 flex items-center justify-between shrink-0">
               <h2 className="text-sm font-bold tracking-wide uppercase">
                 Generate PO from PR {selectedPRForPO.prNumber}
               </h2>

@@ -19,6 +19,7 @@ import {
   ShoppingBag,
   LogOut,
   Shield,
+  ArrowLeft,
 } from 'lucide-react';
 import fcclLogo from '../Assets/FCCL logo.png';
 
@@ -32,6 +33,9 @@ interface NavigationHeaderProps {
   pktTime: string;
   currentUserName?: string;
   onSignOut?: () => void;
+  // Bug 10: Navigation back button
+  onGoBack?: () => void;
+  canGoBack?: boolean;
 }
 
 export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
@@ -44,6 +48,8 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
   pktTime,
   currentUserName,
   onSignOut,
+  onGoBack,
+  canGoBack,
 }) => {
   // Primary sections that fit on top
   const allPrimaryTabs = [
@@ -76,8 +82,21 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
     <header className="bg-[#063d2a] border-b border-[#0b6340] text-slate-100 sticky top-0 z-40 select-none shadow-md w-full">
       <div className="w-full px-3 sm:px-4 lg:px-6">
         <div className="flex items-center justify-between gap-2 sm:gap-3 h-16">
-          {/* Left Zone: Menu Toggle + Logo Branding */}
+          {/* Left Zone: Back Button + Menu Toggle + Logo Branding */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Bug 10: Global Back Button — appears only when history exists */}
+            {canGoBack && onGoBack && (
+              <button
+                onClick={onGoBack}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-800/60 hover:bg-slate-800 border border-slate-700/60 transition-colors shadow-sm cursor-pointer"
+                title="Go back to previous screen"
+                aria-label="Go back"
+              >
+                <ArrowLeft className="w-4 h-4 text-[#a7e3bd]" />
+                <span className="text-xs font-semibold tracking-wide hidden sm:inline">Back</span>
+              </button>
+            )}
+
             {/* Drawer Menu Button */}
             <button
               onClick={onOpenDrawer}

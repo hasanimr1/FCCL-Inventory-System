@@ -183,11 +183,13 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const devNum = getDeviceNumber(asset, assets).toString();
+      const holder = employees.find((e) => e.id === asset.assignedEmployeeId || e.name === asset.assignedTo);
       const matchDeviceNum = devNum.includes(q) || `device #${devNum}`.includes(q) || `#${devNum}`.includes(q);
       const matchSerial = asset.serialNumber.toLowerCase().includes(q);
       const matchModel = asset.model.toLowerCase().includes(q);
       const matchLocation = asset.locationRoom.toLowerCase().includes(q);
-      if (!matchDeviceNum && !matchSerial && !matchModel && !matchLocation) return false;
+      const matchHolder = (holder?.name.toLowerCase().includes(q) || asset.assignedTo?.toLowerCase().includes(q));
+      if (!matchDeviceNum && !matchSerial && !matchModel && !matchLocation && !matchHolder) return false;
     }
     return true;
   });
@@ -493,7 +495,7 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
               ) : (
                 filteredAssets.map((asset) => {
                   const plant = plants.find((p) => p.id === asset.plantId);
-                  const employee = employees.find((e) => e.id === asset.assignedEmployeeId);
+                  const employee = employees.find((e) => e.id === asset.assignedEmployeeId || (asset.assignedTo && e.name === asset.assignedTo));
 
                   return (
                     <tr key={asset.id} className="hover:bg-slate-50/70 transition-colors">
@@ -704,9 +706,11 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                 <span className="text-[11px] text-slate-500 block">Warranty to {inspectAsset.warrantyEnd}</span>
               </div>
               <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Lifecycle Status</span>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Lifecycle &amp; Holder</span>
                 <span className="font-semibold text-slate-800">{inspectAsset.status}</span>
-                <span className="text-[11px] text-slate-500 block">Rack: {inspectAsset.rackId ? `U${inspectAsset.rackUnitStart}` : 'Unmounted'}</span>
+                <span className="text-[11px] text-emerald-700 font-semibold block">
+                  Holder: {employees.find((e) => e.id === inspectAsset.assignedEmployeeId)?.name || inspectAsset.assignedTo || 'Unassigned Pool'}
+                </span>
               </div>
             </div>
 
@@ -730,18 +734,12 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                 {inspectAsset.customSpecs.os && (
                   <div><span className="text-slate-400">Operating System:</span> {inspectAsset.customSpecs.os}</div>
                 )}
-                {inspectAsset.customSpecs.ipAddress && (
-                  <div><span className="text-slate-400">IP Address:</span> {inspectAsset.customSpecs.ipAddress}</div>
-                )}
-                {inspectAsset.customSpecs.macAddress && (
-                  <div><span className="text-slate-400">MAC Address:</span> {inspectAsset.customSpecs.macAddress}</div>
-                )}
-                {inspectAsset.customSpecs.portCount && (
-                  <div><span className="text-slate-400">Port Count:</span> {inspectAsset.customSpecs.portCount} Ports</div>
-                )}
-                {inspectAsset.customSpecs.powerDrawWatts && (
-                  <div><span className="text-slate-400">Power Consumption:</span> {inspectAsset.customSpecs.powerDrawWatts} W</div>
-                )}
+                {!inspectAsset.customSpecs.cpu &&
+                  !inspectAsset.customSpecs.ramGb &&
+                  !inspectAsset.customSpecs.storageGb &&
+                  !inspectAsset.customSpecs.os && (
+                    <div className="text-slate-400 italic">No processor/memory/storage specifications recorded.</div>
+                  )}
               </div>
             </div>
 

@@ -7,8 +7,11 @@ import {
   Asset,
   PurchaseOrder,
   ItemCategory,
+  PurchaseRequest,
+  UserRole,
+  AssetCategory,
 } from '../types/inventory.ts';
-import { RegisterSparePartModal, CreateItemCategoryModal } from './forms/index.ts';
+import { RegisterSparePartModal, CreateItemCategoryModal, CreatePurchaseRequestModal } from './forms/index.ts';
 import { calculateStockHealth, formatPKR, formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
 import {
   Boxes,
@@ -37,6 +40,9 @@ interface StockAndSparesViewProps {
   completedPOs?: PurchaseOrder[];
   itemCategories?: ItemCategory[];
   onSaveCategory?: (cat: ItemCategory) => void;
+  currentRole?: UserRole;
+  currentUserName?: string;
+  onAddPR?: (pr: PurchaseRequest) => void;
 }
 
 export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
@@ -52,6 +58,9 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
   completedPOs = [],
   itemCategories = [],
   onSaveCategory,
+  currentRole = 'Admin',
+  currentUserName = 'Store Officer',
+  onAddPR,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -63,10 +72,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
   const [issueAssetTag, setIssueAssetTag] = useState('');
   const [issueReason, setIssueReason] = useState('Hardware maintenance upgrade');
 
-  const [restockModalItem, setRestockModalItem] = useState<StockItem | null>(null);
-  const [restockQuantity, setRestockQuantity] = useState(5);
-  const [restockPoNumber, setRestockPoNumber] = useState('PO-FCCL-2026-');
-  const [restockNewThreshold, setRestockNewThreshold] = useState(4);
+  const [prModalStockItem, setPrModalStockItem] = useState<StockItem | null>(null);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -115,12 +121,6 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
     setIssueModalItem(null);
   };
 
-  const handleConfirmRestock = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!restockModalItem) return;
-    onRestockItem(restockModalItem.id, restockQuantity, restockPoNumber, restockNewThreshold);
-    setRestockModalItem(null);
-  };
 
   const handleConfirmAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -392,15 +392,11 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                             Issue
                           </button>
                           <button
-                            onClick={() => {
-                              setRestockModalItem(item);
-                              setRestockQuantity(item.reorderPoint);
-                              setRestockNewThreshold(item.minThreshold);
-                            }}
-                            className="px-2.5 py-1 text-[11px] font-medium rounded bg-slate-900 text-white hover:bg-slate-800 transition-colors"
-                            title="Restock component from vendor"
+                            onClick={() => setPrModalStockItem(item)}
+                            className="px-2.5 py-1 text-[11px] font-medium rounded bg-slate-900 text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                            title="Reissue / Restock via Purchase Request Form"
                           >
-                            Restock
+                            Reissue Stock
                           </button>
                         </div>
                       </td>
@@ -494,95 +490,44 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
         </div>
       )}
 
-      {/* Modal: Restock Item */}
-      {restockModalItem && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4">
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Restock Component from Vendor</h3>
-                <span className="text-xs text-slate-500 font-mono">{restockModalItem.sku}</span>
-              </div>
-              <button
-                onClick={() => setRestockModalItem(null)}
-                className="text-slate-400 hover:text-slate-600 text-sm"
-              >
-                ✕
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600 font-medium">{restockModalItem.name}</p>
-
-            <form onSubmit={handleConfirmRestock} className="space-y-3 text-xs">
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Restock Units</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={restockQuantity}
-                  onChange={(e) => setRestockQuantity(Math.max(1, Number(e.target.value)))}
-                  className="flex-1 border border-slate-300 rounded px-3 py-1.5 font-mono focus:outline-none focus:ring-1 focus:ring-slate-800"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">PO Reference</label>
-                <input
-                  type="text"
-                  value={restockPoNumber}
-                  onChange={(e) => setRestockPoNumber(e.target.value)}
-                  className="flex-1 border border-slate-300 rounded px-3 py-1.5 font-mono focus:outline-none"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center gap-3">
-                <label className="text-slate-700 font-medium w-36 shrink-0">Min Threshold (Qty)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={restockNewThreshold}
-                  onChange={(e) => setRestockNewThreshold(Math.max(1, Number(e.target.value)))}
-                  className="flex-1 border border-slate-300 rounded px-3 py-1.5 font-mono focus:outline-none focus:ring-1 focus:ring-slate-800"
-                />
-                <span className="text-[11px] text-slate-400 shrink-0">
-                  Current: {restockModalItem.minThreshold}
-                </span>
-              </div>
-
-              <div className="p-2.5 rounded bg-slate-50 border border-slate-200 text-slate-600">
-                <div className="flex justify-between">
-                  <span>Unit Price:</span>
-                  <span className="font-mono font-medium">{formatPKR(restockModalItem.unitPricePKR)}</span>
-                </div>
-                <div className="flex justify-between mt-1">
-                  <span>Total Order Est:</span>
-                  <span className="font-mono font-bold text-slate-900">
-                    {formatPKR(restockModalItem.unitPricePKR * restockQuantity)}
-                  </span>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRestockModalItem(null)}
-                  className="px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 rounded bg-slate-900 text-white hover:bg-slate-800 font-medium"
-                >
-                  Receive Stock
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Form F-01: Create Purchase Request for Stock Reissue / Replenishment */}
+      <CreatePurchaseRequestModal
+        isOpen={!!prModalStockItem}
+        onClose={() => setPrModalStockItem(null)}
+        pendingPOs={[]}
+        vendors={vendors}
+        currentRole={currentRole}
+        currentUserName={currentUserName}
+        initialTitle={prModalStockItem ? `Stock Replenishment: ${prModalStockItem.name} (${prModalStockItem.sku})` : ''}
+        initialPlantId={prModalStockItem?.plantId}
+        initialSupplierName={
+          prModalStockItem
+            ? vendors.find((v) => v.id === prModalStockItem.vendorId)?.name || ''
+            : ''
+        }
+        initialJustification={
+          prModalStockItem
+            ? `Replenishment requisition for ${prModalStockItem.name} (SKU: ${prModalStockItem.sku}). Current stock: ${prModalStockItem.currentStock}, Minimum threshold: ${prModalStockItem.minThreshold}.`
+            : ''
+        }
+        initialItems={
+          prModalStockItem
+            ? [
+                {
+                  id: `row-stk-${prModalStockItem.id}`,
+                  category: (prModalStockItem.category as AssetCategory) || 'Hardware & Networking',
+                  description: `${prModalStockItem.name} (${prModalStockItem.sku})`,
+                  qty: Math.max(1, prModalStockItem.reorderPoint),
+                  unitPrice: prModalStockItem.unitPricePKR,
+                },
+              ]
+            : undefined
+        }
+        onSubmitPR={(newPR) => {
+          if (onAddPR) onAddPR(newPR);
+          setPrModalStockItem(null);
+        }}
+      />
 
       {/* =========================================================================
           Form F-04: Register Spare Part Modal

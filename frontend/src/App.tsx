@@ -88,9 +88,30 @@ export default function App() {
   // Authentication State (Starts at Login Screen)
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [activeTab, setActiveTab] = useState<string>('overview');
+  // Bug 10: Navigation history stack for global back button
+  const [navHistory, setNavHistory] = useState<string[]>([]);
   const [selectedPlant, setSelectedPlant] = useState<PlantId | 'all'>('all');
   const [currentRole, setCurrentRole] = useState<UserRole>('Admin');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  // Bug 9: Track a specific PO to open in PurchaseOrdersView (linked PO from Supplier screen)
+  const [pendingPOToView, setPendingPOToView] = useState<string | undefined>();
+
+  // Helper: navigate to a tab while pushing history (supports Back button)
+  const navigateTo = (tab: string) => {
+    setNavHistory((prev) => (prev[prev.length - 1] === activeTab ? prev : [...prev, activeTab]));
+    setActiveTab(tab);
+  };
+
+  // Helper: go back one step in nav history
+  const handleGoBack = () => {
+    setNavHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const previous = prev[prev.length - 1];
+      setActiveTab(previous);
+      return prev.slice(0, -1);
+    });
+  };
 
   // Application Data State
   const [plants] = useState(INITIAL_PLANTS);
@@ -800,7 +821,7 @@ export default function App() {
       {/* Top Bar Navigation Header */}
       <NavigationHeader
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={navigateTo}
         onOpenDrawer={() => setIsDrawerOpen(true)}
         selectedPlant={selectedPlant}
         onPlantChange={setSelectedPlant}
@@ -808,6 +829,8 @@ export default function App() {
         pktTime={pktTime}
         currentUserName={currentUser.fullName}
         onSignOut={() => setCurrentUser(null)}
+        onGoBack={handleGoBack}
+        canGoBack={navHistory.length > 0}
       />
 
       {/* Slide-out Left Navigation Drawer */}
@@ -815,7 +838,7 @@ export default function App() {
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={navigateTo}
         onOpenScannerModal={() => setIsAuditScannerOpen(true)}
         onOpenItemCategory={() => setIsGlobalCategoryModalOpen(true)}
         onOpenAddEmployee={() => setIsGlobalEmployeeModalOpen(true)}
@@ -885,9 +908,9 @@ export default function App() {
                 currentRole={currentRole}
                 selectedPlant={selectedPlant}
                 onPlantChange={setSelectedPlant}
-                onNavigate={setActiveTab}
+                onNavigate={navigateTo}
                 onOpenAuditScanner={() => setIsAuditScannerOpen(true)}
-                onOpenNewAssetModal={() => setActiveTab('assets')}
+                onOpenNewAssetModal={() => navigateTo('assets')}
                 onApprovePR={handleApprovePR}
               />
             )}
@@ -905,10 +928,14 @@ export default function App() {
                 onApprovePR={handleApprovePR}
                 onAddPO={handleAddPO}
                 onCompletePO={handleCompletePO}
-                onNavigateToAssets={() => setActiveTab('assets')}
+                itemCategories={itemCategories}
+                onRegisterAsset={handleAddAsset}
+                initialSelectedPOId={pendingPOToView}
+                onClearInitialPO={() => setPendingPOToView(undefined)}
+                onNavigateToAssets={() => navigateTo('assets')}
                 onNavigateToVendor={(vId) => {
                   setSelectedVendorForDetail(vId);
-                  setActiveTab('suppliers');
+                  navigateTo('suppliers');
                 }}
               />
             )}
@@ -984,13 +1011,16 @@ export default function App() {
                 completedPOs={purchaseOrders}
                 itemCategories={itemCategories}
                 selectedPlant={selectedPlant}
+                currentRole={currentRole}
+                currentUserName={currentUser.fullName}
+                onAddPR={handleAddPR}
                 onIssueSpare={handleIssueSpare}
                 onRestockItem={handleRestockItem}
                 onAddNewStockItem={handleAddNewStockItem}
                 onSaveCategory={handleSaveCategory}
                 onNavigateToVendor={(vId) => {
                   setSelectedVendorForDetail(vId);
-                  setActiveTab('suppliers');
+                  navigateTo('suppliers');
                 }}
               />
             )}
@@ -1004,10 +1034,14 @@ export default function App() {
                 selectedVendorId={selectedVendorForDetail}
                 onSelectVendor={setSelectedVendorForDetail}
                 onAddVendor={handleAddVendor}
-                onNavigateToAsset={() => setActiveTab('assets')}
-                onNavigateToProcurement={(vendorId) => {
+                currentRole={currentRole}
+                currentUserName={currentUser.fullName}
+                onAddPR={handleAddPR}
+                onNavigateToAsset={() => navigateTo('assets')}
+                onNavigateToProcurement={(vendorId, poId) => {
                   if (vendorId) setSelectedVendorForDetail(vendorId);
-                  setActiveTab('procurement');
+                  if (poId) setPendingPOToView(poId);
+                  navigateTo('procurement');
                 }}
               />
             )}

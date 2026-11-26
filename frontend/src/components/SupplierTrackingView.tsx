@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { AddVendorModal } from './forms/index.ts';
+import { AddVendorModal, CreatePurchaseRequestModal } from './forms/index.ts';
 import {
   Vendor,
   Asset,
   StockItem,
   AssetCategory,
   PurchaseOrder,
+  PurchaseRequest,
+  UserRole,
 } from '../types/inventory.ts';
 import { formatPKR, getDeviceNumber } from '../utils/inventoryRules.ts';
 import {
@@ -23,6 +25,7 @@ import {
   Search,
   FileText,
   ShoppingBag,
+  ExternalLink as OpenIcon,
 } from 'lucide-react';
 
 interface SupplierTrackingViewProps {
@@ -34,7 +37,10 @@ interface SupplierTrackingViewProps {
   onSelectVendor?: (vendorId: string) => void;
   onAddVendor: (vendor: Omit<Vendor, 'id'>) => void;
   onNavigateToAsset: (assetTag: string) => void;
-  onNavigateToProcurement?: (vendorId?: string) => void;
+  onNavigateToProcurement?: (vendorId?: string, poId?: string) => void;
+  currentRole?: UserRole;
+  currentUserName?: string;
+  onAddPR?: (pr: PurchaseRequest) => void;
 }
 
 export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
@@ -47,12 +53,17 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
   onAddVendor,
   onNavigateToAsset,
   onNavigateToProcurement,
+  currentRole,
+  currentUserName,
+  onAddPR,
 }) => {
   const [activeVendorId, setActiveVendorId] = useState<string>(
     selectedVendorId || vendors[0]?.id || ''
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  // Bug 9: PR modal state for "Issue Purchase Order" button
+  const [isPRModalOpen, setIsPRModalOpen] = useState(false);
 
   // New vendor form state
   const [newName, setNewName] = useState('');
@@ -223,7 +234,7 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
 
                   {onNavigateToProcurement && (
                     <button
-                      onClick={() => onNavigateToProcurement(currentVendor.id)}
+                      onClick={() => setIsPRModalOpen(true)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#006633] hover:bg-[#00552b] text-white text-xs font-bold rounded-lg shadow-sm transition cursor-pointer"
                     >
                       <ShoppingBag className="w-3.5 h-3.5" />
@@ -257,20 +268,25 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
                       {vendorPOs.map((po) => (
                         <div
                           key={po.id}
-                          className="p-2 bg-white rounded border border-emerald-200 flex items-center justify-between text-[11px]"
+                          onClick={() => onNavigateToProcurement && onNavigateToProcurement(currentVendor.id, po.id)}
+                          className="p-2 bg-white rounded border border-emerald-200 flex items-center justify-between text-[11px] cursor-pointer hover:bg-emerald-50 hover:border-emerald-400 transition group"
+                          title="Click to open this purchase order"
                         >
                           <div>
                             <span className="font-mono font-bold text-slate-900">{po.orderNo}</span>
                             <span className="text-slate-500 block text-[10px]">{po.date}</span>
                           </div>
-                          <div className="text-right">
-                            <span className="font-mono font-bold">{formatPKR(po.totalPKR)}</span>
-                            <span
-                              className={`block text-[10px] font-bold ${po.orderStatus === 'Completed' ? 'text-emerald-700' : 'text-blue-700'
-                                }`}
-                            >
-                              {po.orderStatus}
-                            </span>
+                          <div className="text-right flex items-center gap-1.5">
+                            <div>
+                              <span className="font-mono font-bold">{formatPKR(po.totalPKR)}</span>
+                              <span
+                                className={`block text-[10px] font-bold ${po.orderStatus === 'Completed' ? 'text-emerald-700' : 'text-blue-700'
+                                  }`}
+                              >
+                                {po.orderStatus}
+                              </span>
+                            </div>
+                            <ExternalLink className="w-3 h-3 text-emerald-600 opacity-0 group-hover:opacity-100 transition shrink-0" />
                           </div>
                         </div>
                       ))}
@@ -426,6 +442,23 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
           onAddVendor(newVendorData);
         }}
       />
+
+      {/* Bug 9: Issue Purchase Order — opens PR form with vendor pre-filled */}
+      {isPRModalOpen && vendors.find(v => v.id === activeVendorId) && (
+        <CreatePurchaseRequestModal
+          isOpen={isPRModalOpen}
+          onClose={() => setIsPRModalOpen(false)}
+          currentRole={currentRole || 'Admin'}
+          currentUserName={currentUserName || ''}
+          vendors={vendors}
+          pendingPOs={purchaseOrders.filter(po => po.orderStatus !== 'Completed')}
+          initialSupplierName={vendors.find(v => v.id === activeVendorId)?.name || ''}
+          onSubmitPR={(pr) => {
+            onAddPR && onAddPR(pr);
+            setIsPRModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 };

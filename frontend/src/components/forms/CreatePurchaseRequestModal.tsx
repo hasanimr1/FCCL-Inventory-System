@@ -9,15 +9,23 @@ import {
   Vendor,
   UserRole,
   PRPriority,
+  TechSpecsInput,
 } from '../../types/inventory.ts';
 
-interface RequisitionItemRow {
+export interface RequisitionItemRow {
   id: string;
   category: AssetCategory;
   description: string;
   qty: number;
   unitPrice: number;
+  techSpecs?: TechSpecsInput;
 }
+
+const CATEGORIES_WITH_TECH_SPECS: AssetCategory[] = [
+  'Workstation PC',
+  'Industrial Laptop',
+  'Server',
+];
 
 interface CreatePurchaseRequestModalProps {
   isOpen: boolean;
@@ -28,6 +36,11 @@ interface CreatePurchaseRequestModalProps {
   currentUserName: string;
   onSubmitPR: (pr: PurchaseRequest) => void;
   onUpdatePendingPO?: (po: PurchaseOrder) => void;
+  initialSupplierName?: string;
+  initialTitle?: string;
+  initialPlantId?: PlantId;
+  initialJustification?: string;
+  initialItems?: RequisitionItemRow[];
 }
 
 export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProps> = ({
@@ -39,6 +52,11 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
   currentUserName,
   onSubmitPR,
   onUpdatePendingPO,
+  initialSupplierName,
+  initialTitle,
+  initialPlantId,
+  initialJustification,
+  initialItems,
 }) => {
   const [selectedPoId, setSelectedPoId] = useState<string>('');
   const [requestTitle, setRequestTitle] = useState('');
@@ -61,6 +79,17 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
   const [isAuditOpen, setIsAuditOpen] = useState(false);
 
   const isEditingPO = !!selectedPoId;
+
+  // Apply initial pre-fill values when modal opens (e.g. from Stock Reissue or Supplier screen)
+  useEffect(() => {
+    if (isOpen && !selectedPoId) {
+      if (initialSupplierName !== undefined) setPreferredSupplier(initialSupplierName);
+      if (initialTitle !== undefined) setRequestTitle(initialTitle);
+      if (initialPlantId !== undefined) setPlantSite(initialPlantId);
+      if (initialJustification !== undefined) setJustification(initialJustification);
+      if (initialItems && initialItems.length > 0) setItems(initialItems);
+    }
+  }, [isOpen, initialSupplierName, initialTitle, initialPlantId, initialJustification, initialItems, selectedPoId]);
 
   // Populate form if pending PO is chosen
   useEffect(() => {
@@ -208,6 +237,7 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
         estimatedUnitPricePKR: it.unitPrice,
         estimatedTotalPKR: it.qty * it.unitPrice,
         suggestedModel: it.description,
+        techSpecs: CATEGORIES_WITH_TECH_SPECS.includes(it.category) ? it.techSpecs : undefined,
       })),
       totalEstimatedCostPKR: totalCost,
       status: 'Pending Approval',
@@ -373,66 +403,151 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
         </div>
 
         <div className="space-y-2">
-          {items.map((row, idx) => (
-            <div key={row.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-              <select
-                value={row.category}
-                onChange={(e) => handleUpdateItem(row.id, 'category', e.target.value as AssetCategory)}
-                disabled={isLocked}
-                className="w-full sm:w-44 text-xs border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
-              >
-                <option value="Server">Server</option>
-                <option value="Network Switch">Network Switch</option>
-                <option value="Workstation PC">Workstation PC</option>
-                <option value="Industrial Laptop">Industrial Laptop</option>
-                <option value="UPS System">UPS</option>
-                <option value="SAN Storage">SAN Storage</option>
-                <option value="Core Router">Core Router</option>
-                <option value="Hardware & Networking">Hardware &amp; Networking</option>
-              </select>
+          {items.map((row) => {
+            const needsTechSpecs = CATEGORIES_WITH_TECH_SPECS.includes(row.category);
+            return (
+              <div key={row.id} className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-2">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <select
+                    value={row.category}
+                    onChange={(e) => handleUpdateItem(row.id, 'category', e.target.value as AssetCategory)}
+                    disabled={isLocked}
+                    className="w-full sm:w-44 text-xs border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
+                  >
+                    <option value="Server">Server</option>
+                    <option value="Network Switch">Network Switch</option>
+                    <option value="Workstation PC">Workstation PC</option>
+                    <option value="Industrial Laptop">Industrial Laptop</option>
+                    <option value="UPS System">UPS</option>
+                    <option value="SAN Storage">SAN Storage</option>
+                    <option value="Core Router">Core Router</option>
+                    <option value="Memory (RAM)">Memory (RAM)</option>
+                    <option value="Storage Disks">Storage Disks</option>
+                    <option value="Hardware & Networking">Hardware &amp; Networking</option>
+                  </select>
 
-              <input
-                type="text"
-                value={row.description}
-                onChange={(e) => handleUpdateItem(row.id, 'description', e.target.value)}
-                disabled={isLocked}
-                placeholder="Description / model"
-                className="flex-1 min-w-[140px] text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-slate-800"
-              />
+                  <input
+                    type="text"
+                    value={row.description}
+                    onChange={(e) => handleUpdateItem(row.id, 'description', e.target.value)}
+                    disabled={isLocked}
+                    placeholder="Description / model"
+                    className="flex-1 min-w-[140px] text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-slate-800"
+                  />
 
-              <div className="flex items-center gap-1">
-                <input
-                  type="number"
-                  min="1"
-                  value={row.qty}
-                  onChange={(e) => handleUpdateItem(row.id, 'qty', parseInt(e.target.value, 10) || 1)}
-                  disabled={isLocked}
-                  placeholder="Qty"
-                  className="w-16 text-xs text-center border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
-                />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min="1"
+                      value={row.qty}
+                      onChange={(e) => handleUpdateItem(row.id, 'qty', parseInt(e.target.value, 10) || 1)}
+                      disabled={isLocked}
+                      placeholder="Qty"
+                      className="w-16 text-xs text-center border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
+                    />
 
-                <input
-                  type="number"
-                  min="0"
-                  value={row.unitPrice || ''}
-                  onChange={(e) => handleUpdateItem(row.id, 'unitPrice', parseFloat(e.target.value) || 0)}
-                  disabled={isLocked}
-                  placeholder="Unit price"
-                  className="w-24 text-xs text-right border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
-                />
+                    <input
+                      type="number"
+                      min="0"
+                      value={row.unitPrice || ''}
+                      onChange={(e) => handleUpdateItem(row.id, 'unitPrice', parseFloat(e.target.value) || 0)}
+                      disabled={isLocked}
+                      placeholder="Unit price"
+                      className="w-24 text-xs text-right border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
+                    />
 
-                <button
-                  type="button"
-                  onClick={() => handleRemoveItem(row.id)}
-                  disabled={isLocked || items.length <= 1}
-                  className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded transition cursor-pointer disabled:opacity-30"
-                  title="Remove item"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(row.id)}
+                      disabled={isLocked || items.length <= 1}
+                      className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded transition cursor-pointer disabled:opacity-30"
+                      title="Remove item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Technical Specifications (Only for Workstation, Laptop, Server) */}
+                {needsTechSpecs && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/80">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        Processor (CPU)
+                      </label>
+                      <input
+                        type="text"
+                        value={row.techSpecs?.cpu || ''}
+                        onChange={(e) =>
+                          handleUpdateItem(row.id, 'techSpecs', {
+                            ...row.techSpecs,
+                            cpu: e.target.value,
+                          })
+                        }
+                        disabled={isLocked}
+                        placeholder="e.g. Intel Core i7 / Xeon"
+                        className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        RAM
+                      </label>
+                      <input
+                        type="text"
+                        value={row.techSpecs?.ram || ''}
+                        onChange={(e) =>
+                          handleUpdateItem(row.id, 'techSpecs', {
+                            ...row.techSpecs,
+                            ram: e.target.value,
+                          })
+                        }
+                        disabled={isLocked}
+                        placeholder="e.g. 32 GB DDR5"
+                        className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        Storage
+                      </label>
+                      <input
+                        type="text"
+                        value={row.techSpecs?.storage || ''}
+                        onChange={(e) =>
+                          handleUpdateItem(row.id, 'techSpecs', {
+                            ...row.techSpecs,
+                            storage: e.target.value,
+                          })
+                        }
+                        disabled={isLocked}
+                        placeholder="e.g. 1 TB NVMe SSD"
+                        className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white text-slate-800"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        Operating System
+                      </label>
+                      <input
+                        type="text"
+                        value={row.techSpecs?.os || ''}
+                        onChange={(e) =>
+                          handleUpdateItem(row.id, 'techSpecs', {
+                            ...row.techSpecs,
+                            os: e.target.value,
+                          })
+                        }
+                        disabled={isLocked}
+                        placeholder="e.g. Windows 11 Pro / RHEL 9"
+                        className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white text-slate-800"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 

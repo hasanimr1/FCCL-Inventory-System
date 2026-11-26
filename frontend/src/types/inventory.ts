@@ -250,6 +250,13 @@ export interface UserAccount {
 export type PRStatus = 'Pending Approval' | 'Approved' | 'Rejected' | 'Converted to PO';
 export type PRPriority = 'Low' | 'Medium' | 'High' | 'Critical';
 
+export interface TechSpecsInput {
+  cpu?: string;
+  ram?: string;
+  storage?: string;
+  os?: string;
+}
+
 export interface PurchaseRequestItem {
   id: string;
   description: string;
@@ -259,6 +266,7 @@ export interface PurchaseRequestItem {
   estimatedTotalPKR: number;
   suggestedModel?: string;
   notes?: string;
+  techSpecs?: TechSpecsInput;
 }
 
 export interface PurchaseRequest {
@@ -296,6 +304,7 @@ export interface PurchaseOrderItem {
   discount: number; // PKR
   total: number; // (qty * price) - discount
   suggestedModel?: string;
+  techSpecs?: TechSpecsInput;
 }
 
 export interface PurchaseOrder {

@@ -14,3 +14,19 @@ D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-ba
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.pdb
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\ref\FCCL.Inventory.Application.dll
 D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.sourcelink.json
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Application.deps.json
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Application.dll
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Application.pdb
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Domain.dll
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Domain.pdb
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.csproj.AssemblyReference.cache
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.AssemblyInfoInputs.cache
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.AssemblyInfo.cs
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.csproj.CoreCompileInputs.cache
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.sourcelink.json
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inv.35049EE5.Up2Date
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.dll
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\refint\FCCL.Inventory.Application.dll
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\FCCL.Inventory.Application.pdb
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Application\obj\Debug\net9.0\ref\FCCL.Inventory.Application.dll

@@ -6,7 +6,7 @@
       "fullName": "Brig (R) Tariq Mehmood",
       "role": "System Admin",
       "plantId": "all",
-      "department": "Enterprise IT & Security",
+      "department": "Enterprise IT \u0026 Security",
       "salt": "salt_admin_01",
       "digitHashes": [
         "c138dcba7469677acb1ff2a4f12e971d5df296bfc8c9ff1fff65d92113f04b48",
@@ -25,7 +25,7 @@
       "fullName": "Imran Ashraf",
       "role": "Admin",
       "plantId": "plant-1",
-      "department": "IT Infrastructure & Network",
+      "department": "IT Infrastructure \u0026 Network",
       "salt": "salt_imran_02",
       "digitHashes": [
         "7c65d806d3a32cdcc7f0a7ee82f175c6244ec8a70775119a10ae1f6d01336fa8",
@@ -43,7 +43,7 @@
       "fullName": "Muhammad Tariq",
       "role": "Employee",
       "plantId": "plant-1",
-      "department": "Plant Operations & Kiln DCS",
+      "department": "Plant Operations \u0026 Kiln DCS",
       "salt": "salt_tariq_04",
       "digitHashes": [
         "d272a542cf1edc29b030d94a8e3db70f59ce703b66d5ef2003cba4cc6c14b643",
@@ -53,7 +53,8 @@
         "6d4d4d597034e5bbccbab120aba1eb73459ba21603eb57ae54ee5d7adef22c76",
         "9335e0266d7e8b6bba6fad124d0ed98758bf91c1c12acb9da44f06f4107439eb"
       ],
-      "failedAttempts": 0
+      "failedAttempts": 0,
+      "lockedUntil": null
     },
     {
       "id": "usr-auditor-1",
@@ -61,7 +62,7 @@
       "fullName": "Waqas Ahmed",
       "role": "Auditor",
       "plantId": "all",
-      "department": "Internal Quality & Compliance Audit",
+      "department": "Internal Quality \u0026 Compliance Audit",
       "salt": "salt_waqas_05",
       "digitHashes": [
         "5b76f946ff692add7acd4745a53b3cc7d44c38e95002e2d0ba75ed3432b492a8",
@@ -77,10 +78,10 @@
   "plants": [
     {
       "id": "plant-1",
-      "name": "Plant 1 — Hattar Site",
+      "name": "Plant 1 \u2014 Hattar Site",
       "code": "FCCL-HTR",
       "city": "Hattar Industrial Estate, Haripur",
-      "siteDescription": "Line-1 & Line-2 Kiln Automation, Central Control Room (CCR) & Admin IT Hub",
+      "siteDescription": "Line-1 \u0026 Line-2 Kiln Automation, Central Control Room (CCR) \u0026 Admin IT Hub",
       "totalAssets": 482,
       "rackCount": 8,
       "activeAlerts": 3,
@@ -88,10 +89,10 @@
     },
     {
       "id": "plant-2",
-      "name": "Plant 2 — Nizampur Complex",
+      "name": "Plant 2 \u2014 Nizampur Complex",
       "code": "FCCL-NZP",
       "city": "Nizampur, Nowshera District",
-      "siteDescription": "Heavy Grinding Plant, SCADA Telemetry & Enterprise ERP Node",
+      "siteDescription": "Heavy Grinding Plant, SCADA Telemetry \u0026 Enterprise ERP Node",
       "totalAssets": 364,
       "rackCount": 6,
       "activeAlerts": 1,
@@ -99,10 +100,10 @@
     },
     {
       "id": "plant-3",
-      "name": "Plant 3 — Wah / Askari Site",
+      "name": "Plant 3 \u2014 Wah / Askari Site",
       "code": "FCCL-WAH",
       "city": "Wah Cantt / Taxila Corridor",
-      "siteDescription": "Raw Material Processing, Weighbridge Servers & Regional IT Relay",
+      "siteDescription": "Raw Material Processing, Weighbridge Servers \u0026 Regional IT Relay",
       "totalAssets": 295,
       "rackCount": 5,
       "activeAlerts": 0,
@@ -110,10 +111,10 @@
     },
     {
       "id": "plant-4",
-      "name": "Plant 4 — Pezu Plant",
+      "name": "Plant 4 \u2014 Pezu Plant",
       "code": "FCCL-PZU",
       "city": "Pezu, Lakki Marwat / D.I. Khan",
-      "siteDescription": "Southern Expansion Kiln, Clinker Silos & DCS Redundant Cluster",
+      "siteDescription": "Southern Expansion Kiln, Clinker Silos \u0026 DCS Redundant Cluster",
       "totalAssets": 410,
       "rackCount": 7,
       "activeAlerts": 2,
@@ -122,13 +123,32 @@
   ],
   "vendors": [
     {
+      "code": "VND-2 ST-969",
+      "name": "2 start solutions",
+      "category": "Enterprise Hardware \u0026 Infrastructure",
+      "contactPerson": "2 start solutions",
+      "email": "abc12@gmail.com",
+      "phone": "\u002B92 344 9176543",
+      "address": "Industrial Blue Area, Islamabad, Pakistan",
+      "rating": 4.5,
+      "activeContracts": 1,
+      "slaHours": 4,
+      "supportHotline": "\u002B92 344 9176543",
+      "suppliedCategories": [
+        "Server",
+        "Network Switch"
+      ],
+      "totalSpendPKR": 0,
+      "id": "ven-1795603005421"
+    },
+    {
       "id": "ven-1",
       "code": "VND-DELL",
       "name": "Dell Technologies Pakistan",
-      "category": "Enterprise Compute & Storage",
+      "category": "Enterprise Compute \u0026 Storage",
       "contactPerson": "Khurram Shehzad (Account Director)",
       "email": "khurram.shehzad@dell-pk.partner.com",
-      "phone": "+92 (51) 289-4011",
+      "phone": "\u002B92 (51) 289-4011",
       "address": "Ufone Tower, Jinnah Avenue, Blue Area, Islamabad",
       "rating": 4.8,
       "activeContracts": 4,
@@ -146,15 +166,15 @@
       "id": "ven-2",
       "code": "VND-CSCO",
       "name": "Cisco Systems Commercial PK",
-      "category": "Core & Edge Networking",
+      "category": "Core \u0026 Edge Networking",
       "contactPerson": "Ayesha Raza (Enterprise Solutions)",
       "email": "ayesha.raza@cisco-pk.com",
-      "phone": "+92 (21) 3529-8800",
+      "phone": "\u002B92 (21) 3529-8800",
       "address": "Ocean Tower, Clifton Block 9, Karachi",
       "rating": 4.9,
       "activeContracts": 3,
       "slaHours": 2,
-      "supportHotline": "+92 800 24726",
+      "supportHotline": "\u002B92 800 24726",
       "suppliedCategories": [
         "Network Switch",
         "Core Router"
@@ -165,10 +185,10 @@
       "id": "ven-3",
       "code": "VND-APC",
       "name": "Schneider Electric / APC PK",
-      "category": "Critical Power & Cooling",
+      "category": "Critical Power \u0026 Cooling",
       "contactPerson": "Hamza Tariq (Critical Infrastructure)",
       "email": "hamza.tariq@se.com",
-      "phone": "+92 (42) 3577-5020",
+      "phone": "\u002B92 (42) 3577-5020",
       "address": "Gulberg Greens, Main Boulevard, Lahore",
       "rating": 4.6,
       "activeContracts": 2,
@@ -187,12 +207,12 @@
       "category": "Mission-Critical Compute",
       "contactPerson": "Zubair Baig (Technical Sales Lead)",
       "email": "zbaig@megaplus.com.pk",
-      "phone": "+92 (51) 227-9100",
+      "phone": "\u002B92 (51) 227-9100",
       "address": "Sector F-7/2, Margalla Road, Islamabad",
       "rating": 4.5,
       "activeContracts": 2,
       "slaHours": 4,
-      "supportHotline": "+92 51 111-003-003",
+      "supportHotline": "\u002B92 51 111-003-003",
       "suppliedCategories": [
         "Server",
         "SAN Storage"
@@ -202,16 +222,16 @@
     {
       "id": "ven-5",
       "code": "VND-PAND",
-      "name": "D-Link & Panduit Structured Cabling PK",
-      "category": "Structured Cabling & Connectivity",
+      "name": "D-Link \u0026 Panduit Structured Cabling PK",
+      "category": "Structured Cabling \u0026 Connectivity",
       "contactPerson": "Bilal Farooq (Distribution Manager)",
       "email": "bilal@cabling-pk.net",
-      "phone": "+92 (51) 486-1234",
+      "phone": "\u002B92 (51) 486-1234",
       "address": "I-9 Industrial Area, Islamabad",
       "rating": 4.4,
       "activeContracts": 1,
       "slaHours": 12,
-      "supportHotline": "+92 51 486-1230",
+      "supportHotline": "\u002B92 51 486-1230",
       "suppliedCategories": [
         "Network Switch"
       ],
@@ -222,7 +242,7 @@
     {
       "id": "rack-h1-server",
       "plantId": "plant-1",
-      "name": "Rack A01 — Main Production Servers",
+      "name": "Rack A01 \u2014 Main Production Servers",
       "locationRoom": "Datacenter Room 101, Main Admin",
       "uHeight": 42,
       "maxPowerWatts": 8000,
@@ -232,7 +252,7 @@
     {
       "id": "rack-h1-net",
       "plantId": "plant-1",
-      "name": "Rack A02 — Core Telecom & Distribution",
+      "name": "Rack A02 \u2014 Core Telecom \u0026 Distribution",
       "locationRoom": "Comms Room 102, Main Admin",
       "uHeight": 42,
       "maxPowerWatts": 4500,
@@ -242,7 +262,7 @@
     {
       "id": "rack-nz-server",
       "plantId": "plant-2",
-      "name": "Rack N01 — SCADA & Database Node",
+      "name": "Rack N01 \u2014 SCADA \u0026 Database Node",
       "locationRoom": "Plant 2 Control Center, Server Hall",
       "uHeight": 42,
       "maxPowerWatts": 7500,
@@ -252,7 +272,7 @@
     {
       "id": "rack-wah-scada",
       "plantId": "plant-3",
-      "name": "Rack W01 — Weighbridge & Process IT",
+      "name": "Rack W01 \u2014 Weighbridge \u0026 Process IT",
       "locationRoom": "Weighbridge Control Room, Wah",
       "uHeight": 42,
       "maxPowerWatts": 4000,
@@ -262,7 +282,7 @@
     {
       "id": "rack-pzu-cluster",
       "plantId": "plant-4",
-      "name": "Rack P01 — Southern Clinker DCS Rack",
+      "name": "Rack P01 \u2014 Southern Clinker DCS Rack",
       "locationRoom": "Pezu Plant CCR Datacenter",
       "uHeight": 48,
       "maxPowerWatts": 9000,
@@ -272,14 +292,26 @@
   ],
   "employees": [
     {
+      "name": "Hasan Imran",
+      "designation": "IT Internee",
+      "employeeNumber": "INT-6969",
+      "department": "MIS/IT",
+      "plantId": "plant-4",
+      "email": "hasan.imran@fccl.com.pk",
+      "phone": "\u002B92 300 0000000",
+      "status": "Active",
+      "id": "emp-1795600399995",
+      "assignedAssetTags": []
+    },
+    {
       "id": "emp-01",
       "employeeNumber": "FCCL-04812",
       "name": "Muhammad Tariq",
-      "department": "Plant Operations & Kiln DCS",
+      "department": "Plant Operations \u0026 Kiln DCS",
       "plantId": "plant-1",
       "designation": "Senior Process Engineer",
       "email": "tariq.m@fccl.com.pk",
-      "phone": "+92 300 554-1288",
+      "phone": "\u002B92 300 554-1288",
       "status": "Active",
       "assignedAssetTags": [
         "AST-PC-01204",
@@ -290,11 +322,11 @@
       "id": "emp-02",
       "employeeNumber": "FCCL-03919",
       "name": "Imran Ashraf",
-      "department": "IT Infrastructure & Network",
+      "department": "IT Infrastructure \u0026 Network",
       "plantId": "plant-1",
       "designation": "Senior Systems Administrator",
       "email": "imran.ashraf@fccl.com.pk",
-      "phone": "+92 321 987-6543",
+      "phone": "\u002B92 321 987-6543",
       "status": "Active",
       "assignedAssetTags": [
         "AST-LAP-00312",
@@ -305,11 +337,11 @@
       "id": "emp-03",
       "employeeNumber": "FCCL-05120",
       "name": "Zahid Mehmood",
-      "department": "Store & Spare Inventory",
+      "department": "Store \u0026 Spare Inventory",
       "plantId": "plant-1",
       "designation": "Central IT Store Officer",
       "email": "zahid.store@fccl.com.pk",
-      "phone": "+92 333 412-9988",
+      "phone": "\u002B92 333 412-9988",
       "status": "Active",
       "assignedAssetTags": [
         "AST-PC-01205"
@@ -323,7 +355,7 @@
       "plantId": "plant-2",
       "designation": "Maintenance Lead",
       "email": "farhan.abbasi@fccl.com.pk",
-      "phone": "+92 312 887-3321",
+      "phone": "\u002B92 312 887-3321",
       "status": "Active",
       "assignedAssetTags": [
         "AST-PC-02101"
@@ -333,18 +365,36 @@
       "id": "emp-05",
       "employeeNumber": "FCCL-06490",
       "name": "Shahbaz Khan",
-      "department": "Plant Operations & DCS",
+      "department": "Plant Operations \u0026 DCS",
       "plantId": "plant-4",
       "designation": "Control Room Supervisor",
       "email": "shahbaz.khan@fccl.com.pk",
-      "phone": "+92 345 776-5544",
+      "phone": "\u002B92 345 776-5544",
       "status": "Active",
       "assignedAssetTags": [
-        "AST-PC-04010"
+        "AST-PC-04010",
+        "AST-SVR-00491"
       ]
     }
   ],
   "assets": [
+    {
+      "assetTag": "EQP:403",
+      "serialNumber": "LT-TP-2128",
+      "model": "Lenovo Thinkpad X280",
+      "category": "Laptops",
+      "vendorId": "ven-1",
+      "plantId": "plant-1",
+      "locationRoom": "Server Room 101",
+      "status": "Spare",
+      "purchaseDate": "2026-11-25",
+      "warrantyEnd": "2026-11-30",
+      "costPKR": 40000,
+      "monitoringEnabled": true,
+      "customSpecs": {},
+      "id": "ast-1795600313077",
+      "liveStatus": "Online"
+    },
     {
       "id": "ast-1",
       "deviceNumber": 1,
@@ -361,11 +411,11 @@
       "rackFace": "front",
       "status": "In Use",
       "assignedEmployeeId": "emp-02",
-      "assignedTo": "Imran Ashraf",
-      "department": "IT Infrastructure & Network",
+      "assignedTo": "Shahbaz Khan",
+      "department": "Plant Operations \u0026 DCS",
       "custodyStatus": "Assigned",
-      "lastIssuedAt": "2026-11-24T07:44:55.7349431Z",
-      "issuedBy": "System Admin",
+      "lastIssuedAt": "2026-11-25T07:39:10.8565011Z",
+      "issuedBy": "System Administrator",
       "issuanceNotes": "Issued for testing .NET standalone persistence",
       "purchaseDate": "2024-03-15",
       "warrantyEnd": "2027-03-14",
@@ -385,7 +435,7 @@
         "weightKg": 28.5,
         "firmwareVersion": "iDRAC9 v6.10.80"
       },
-      "notes": "Primary SAP Application Host & Plant 1 ERP Ingestion Worker"
+      "notes": "Primary SAP Application Host \u0026 Plant 1 ERP Ingestion Worker"
     },
     {
       "id": "ast-2",
@@ -434,7 +484,7 @@
       "deviceNumber": 3,
       "assetTag": "AST-SW-00102",
       "serialNumber": "FOC2408W09Z",
-      "model": "Cisco Catalyst 9300 48-Port PoE+ (1U)",
+      "model": "Cisco Catalyst 9300 48-Port PoE\u002B (1U)",
       "category": "Network Switch",
       "vendorId": "ven-2",
       "plantId": "plant-1",
@@ -518,7 +568,7 @@
       "category": "Workstation PC",
       "vendorId": "ven-1",
       "plantId": "plant-1",
-      "locationRoom": "Store & Spare Receiving Bay",
+      "locationRoom": "Store \u0026 Spare Receiving Bay",
       "rackId": null,
       "rackUnitStart": null,
       "rackUnitHeight": null,
@@ -666,7 +716,7 @@
         "firmwareVersion": "NMC3 v2.5.0.6",
         "ipAddress": "10.14.5.10"
       },
-      "notes": "Provides N+1 runtime protection for Server Rack A01."
+      "notes": "Provides N\u002B1 runtime protection for Server Rack A01."
     },
     {
       "id": "ast-9",
@@ -705,7 +755,7 @@
         "weightKg": 35,
         "os": "PowerStoreOS 3.6"
       },
-      "notes": "Centralized iSCSI & NVMe-oF datastores for virtualization cluster."
+      "notes": "Centralized iSCSI \u0026 NVMe-oF datastores for virtualization cluster."
     },
     {
       "id": "ast-10",
@@ -744,7 +794,7 @@
         "ipAddress": "10.16.20.55",
         "macAddress": "2C:54:91:34:88:FA"
       },
-      "notes": "AutoCAD & vibration analysis workstation."
+      "notes": "AutoCAD \u0026 vibration analysis workstation."
     },
     {
       "id": "ast-11",
@@ -825,6 +875,22 @@
   ],
   "stockItems": [
     {
+      "sku": "SP-7455",
+      "name": "QR code scanner",
+      "category": "QR Scanner",
+      "plantId": "plant-1",
+      "vendorId": "ven-1",
+      "currentStock": 4,
+      "minThreshold": 2,
+      "reorderPoint": 4,
+      "unitPricePKR": 3500,
+      "leadTimeDays": 7,
+      "shelfLocation": "Central IT Stores",
+      "id": "stk-1795600631793",
+      "lastRestocked": "2026-11-25",
+      "status": "Low Stock"
+    },
+    {
       "id": "stk-1",
       "sku": "SP-RAM-DDR4-32G",
       "name": "Samsung 32GB DDR4-3200MHz ECC RDIMM (Dell Certified)",
@@ -859,7 +925,7 @@
     {
       "id": "stk-3",
       "sku": "SP-SFP-10G-SR",
-      "name": "Cisco 10GBASE-SR SFP+ Optical Transceiver Module",
+      "name": "Cisco 10GBASE-SR SFP\u002B Optical Transceiver Module",
       "category": "Networking Transceivers",
       "plantId": "plant-1",
       "vendorId": "ven-2",
@@ -876,7 +942,7 @@
       "id": "stk-4",
       "sku": "SP-CBL-CAT6A-2M",
       "name": "Panduit Cat6A 10Gbps LSZH Molded Patch Cord 2-Meter (Blue)",
-      "category": "Cabling & Patch",
+      "category": "Cabling \u0026 Patch",
       "plantId": "plant-1",
       "vendorId": "ven-5",
       "currentStock": 45,
@@ -923,7 +989,7 @@
     {
       "id": "stk-7",
       "sku": "SP-NIC-CSCO-10G",
-      "name": "Cisco UCS Dual-Port 10Gb SFP+ PCIe Network Daughter Card",
+      "name": "Cisco UCS Dual-Port 10Gb SFP\u002B PCIe Network Daughter Card",
       "category": "Network Adapters",
       "plantId": "plant-2",
       "vendorId": "ven-2",
@@ -954,6 +1020,21 @@
     }
   ],
   "workOrders": [
+    {
+      "title": "RAM upgrade for Workstation",
+      "priority": "Medium",
+      "assetId": "ast-12",
+      "assetTag": "AST-PC-01209",
+      "technicianName": "Abdullah Bin Sultan",
+      "plantId": "plant-1",
+      "locationRoom": "Central IT Repair Workshop",
+      "status": "New",
+      "workPerformed": "Do not remove the current RAM from the PC, just add another stick in the second slot. Make sure to not spill any liquid inside the system.",
+      "notes": "Company: ABC repairing center. Instructions: Do not remove the current RAM from the PC, just add another stick in the second slot. Make sure to not spill any liquid inside the system.",
+      "id": "wo-1795602635525",
+      "workOrderNumber": "WO-HTR-2026-599",
+      "createdAt": "2026-11-25T10:30:35.5256285Z"
+    },
     {
       "id": "wo-101",
       "workOrderNumber": "WO-HTR-2026-041",
@@ -1034,11 +1115,11 @@
       "assetTag": "AST-PC-01205",
       "plantId": "plant-1",
       "expectedLocation": "Datacenter Comms Annex",
-      "scannedLocation": "Store & Spare Receiving Bay",
+      "scannedLocation": "Store \u0026 Spare Receiving Bay",
       "expectedStatus": "In Use",
       "scannedStatus": "In Use",
       "discrepancyType": "Location Mismatch",
-      "resolutionStatus": "Verified & Corrected",
+      "resolutionStatus": "Verified \u0026 Corrected",
       "scannedAt": "2026-10-12T11:20:00Z",
       "notes": "Moved during store terminal relocation without initial AssetMovement form."
     },
@@ -1059,6 +1140,16 @@
   ],
   "auditLogs": [
     {
+      "id": "log-1795592350959",
+      "timestampUtc": "2026-11-25T07:39:10.9598518Z",
+      "actor": "System Administrator",
+      "actorRole": "Administrator",
+      "action": "Device Issued",
+      "entityType": "Asset",
+      "entityId": "AST-SVR-00491",
+      "changesSummary": "Device AST-SVR-00491 issued to Shahbaz Khan (Plant Operations \u0026 DCS). Notes: N/A"
+    },
+    {
       "id": "log-1795506295746",
       "timestampUtc": "2026-11-24T07:44:55.7466333Z",
       "actor": "System Admin",
@@ -1066,7 +1157,7 @@
       "action": "Device Issued",
       "entityType": "Asset",
       "entityId": "AST-SVR-00491",
-      "changesSummary": "Device AST-SVR-00491 issued to Imran Ashraf (IT Infrastructure & Network). Notes: Issued for testing .NET standalone persistence"
+      "changesSummary": "Device AST-SVR-00491 issued to Imran Ashraf (IT Infrastructure \u0026 Network). Notes: Issued for testing .NET standalone persistence"
     },
     {
       "id": "log-1",
@@ -1136,10 +1227,74 @@
   ],
   "purchaseRequests": [
     {
+      "id": "pr-1795602911970",
+      "prNumber": "PR-HTR-2026-309",
+      "title": "ABCDEFGHJJK",
+      "department": "Plant IT Operations",
+      "plantId": "plant-1",
+      "requestedBy": "Muhammad Tariq",
+      "requesterRole": "Employee",
+      "priority": "Medium",
+      "justification": "shjkudolkodulhdolj",
+      "requestedDate": "2026-11-25",
+      "items": [
+        {
+          "id": "row-1",
+          "description": "sjdlijkpa;kdou",
+          "category": "Server",
+          "quantity": 1,
+          "estimatedUnitPricePKR": 190000,
+          "estimatedTotalPKR": 190000,
+          "suggestedModel": "sjdlijkpa;kdou"
+        }
+      ],
+      "totalEstimatedCostPKR": 190000,
+      "status": "Rejected",
+      "createdAt": "2026-11-25T10:35:11.9805920Z",
+      "approvalDecision": {
+        "decision": "Rejected",
+        "decidedBy": "Administrator",
+        "decidedAt": "2026-11-25T10:40:11.7566081Z",
+        "comments": "Reviewed by Brig (R) Tariq Mehmood (System Admin)"
+      }
+    },
+    {
+      "id": "pr-1795601349253",
+      "prNumber": "PR-HTR-2026-276",
+      "title": "Upgradation of workstations in the MIS/IT department",
+      "department": "Plant IT Operations",
+      "plantId": "plant-1",
+      "requestedBy": "Brig (R) Tariq Mehmood",
+      "requesterRole": "System Admin",
+      "priority": "High",
+      "justification": "Current systems are slow and faulty. Moreover, current systems require repeated maintenance orders. ",
+      "requestedDate": "2026-11-25",
+      "items": [
+        {
+          "id": "row-1",
+          "description": "Intel Corei7 8th Gen Latitude Series",
+          "category": "Workstation PC",
+          "quantity": 15,
+          "estimatedUnitPricePKR": 150000,
+          "estimatedTotalPKR": 2250000,
+          "suggestedModel": "Intel Corei7 8th Gen Latitude Series"
+        }
+      ],
+      "totalEstimatedCostPKR": 2250000,
+      "status": "PO Issued",
+      "createdAt": "2026-11-25T10:09:09.2758860Z",
+      "approvalDecision": {
+        "decision": "Approved",
+        "decidedBy": "Administrator",
+        "decidedAt": "2026-11-25T10:13:30.2341937Z",
+        "comments": "Reviewed by Brig (R) Tariq Mehmood (System Admin)"
+      }
+    },
+    {
       "id": "pr-001",
       "prNumber": "PR-HTR-2026-088",
-      "title": "Hattar Kiln Automation Edge Servers & Managed Switches",
-      "department": "Plant Operations & Kiln DCS",
+      "title": "Hattar Kiln Automation Edge Servers \u0026 Managed Switches",
+      "department": "Plant Operations \u0026 Kiln DCS",
       "plantId": "plant-1",
       "requestedBy": "Muhammad Tariq (tariq.m@fccl.com.pk)",
       "requesterRole": "Employee",
@@ -1148,7 +1303,7 @@
       "requestedDate": "2026-11-08",
       "totalEstimatedCostPKR": 1950000,
       "targetVendorId": "ven-1",
-      "status": "Pending Approval",
+      "status": "Rejected",
       "items": [
         {
           "id": "pri-101",
@@ -1169,13 +1324,19 @@
           "estimatedTotalPKR": 450000,
           "suggestedModel": "Cisco Catalyst 9300L-24T-4X"
         }
-      ]
+      ],
+      "approvalDecision": {
+        "decision": "Rejected",
+        "decidedBy": "Administrator",
+        "decidedAt": "2026-11-25T10:19:56.0490748Z",
+        "comments": "Reviewed by Brig (R) Tariq Mehmood (System Admin)"
+      }
     },
     {
       "id": "pr-002",
       "prNumber": "PR-NZP-2026-042",
       "title": "Heavy Grinding SCADA Monitoring Workstations",
-      "department": "SCADA Telemetry & Grinding",
+      "department": "SCADA Telemetry \u0026 Grinding",
       "plantId": "plant-2",
       "requestedBy": "Zahid Mehmood (zahid.store@fccl.com.pk)",
       "requesterRole": "Admin",
@@ -1206,20 +1367,43 @@
   ],
   "purchaseOrders": [
     {
+      "id": "po-1795601651598",
+      "orderNo": "PO-2026-205",
+      "prId": "pr-1795601349253",
+      "prNumber": "PR-HTR-2026-276",
+      "vendorId": "ven-1",
+      "vendorName": "Dell Technologies Pakistan",
+      "issuedBy": "Administrator",
+      "issuedAt": "2026-11-25T10:14:11.5982304Z",
+      "status": "Issued",
+      "totalPKR": 2250000,
+      "items": [
+        {
+          "id": "row-1",
+          "description": "Intel Corei7 8th Gen Latitude Series",
+          "category": "Workstation PC",
+          "quantity": 15,
+          "estimatedUnitPricePKR": 150000,
+          "estimatedTotalPKR": 2250000,
+          "suggestedModel": "Intel Corei7 8th Gen Latitude Series"
+        }
+      ]
+    },
+    {
       "id": "po-101",
       "orderNo": "PO-HTR-2026-0045",
       "prId": "pr-000",
       "date": "2026-11-01",
       "customerName": "Imran Ashraf (Senior Systems Administrator)",
       "company": "Fauji Cement Company Limited",
-      "phoneNo": "+92 (51) 289-4011",
+      "phoneNo": "\u002B92 (51) 289-4011",
       "email": "imran.ashraf@fccl.com.pk",
       "address": "FCCL Plant 1, Central IT Hub, Hattar Industrial Estate, Haripur",
       "plantId": "plant-1",
       "vendorId": "ven-1",
       "vendorName": "Dell Technologies Pakistan",
       "vendorCompany": "Dell Technologies Pakistan",
-      "vendorPhone": "+92 (51) 289-4011",
+      "vendorPhone": "\u002B92 (51) 289-4011",
       "vendorEmail": "khurram.shehzad@dell-pk.partner.com",
       "vendorAddress": "Ufone Tower, Jinnah Avenue, Blue Area, Islamabad",
       "items": [
@@ -1257,6 +1441,11 @@
   ],
   "itemCategories": [
     {
+      "code": "CAT-QRS",
+      "name": "QR Scanner",
+      "description": "Used to scan QR codes during edit."
+    },
+    {
       "code": "CAT-SPP",
       "name": "Spare Parts",
       "description": "Mouse"
@@ -1278,27 +1467,27 @@
     },
     {
       "code": "CAT-SVR",
-      "name": "Servers & Compute Nodes",
+      "name": "Servers \u0026 Compute Nodes",
       "description": "Enterprise rackmount and blade servers."
     },
     {
       "code": "CAT-NET",
-      "name": "Network Switches & Routers",
+      "name": "Network Switches \u0026 Routers",
       "description": "Core and edge industrial networking gear."
     },
     {
       "code": "CAT-WRK",
-      "name": "Workstations & PCs",
+      "name": "Workstations \u0026 PCs",
       "description": "Control room and engineering desktops."
     },
     {
       "code": "CAT-PWR",
-      "name": "Power & UPS Backup",
+      "name": "Power \u0026 UPS Backup",
       "description": "Datacenter UPS and redundant battery arrays."
     },
     {
       "code": "CAT-SAN",
-      "name": "Storage & SAN Arrays",
+      "name": "Storage \u0026 SAN Arrays",
       "description": "All-flash NVMe and iSCSI storage arrays."
     }
   ]

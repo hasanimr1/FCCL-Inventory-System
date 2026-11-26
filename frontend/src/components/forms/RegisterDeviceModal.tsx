@@ -19,7 +19,15 @@ interface RegisterDeviceModalProps {
   itemCategories: ItemCategory[];
   onRegisterAsset: (asset: Omit<Asset, 'id' | 'liveStatus'>) => void;
   onOpenCreateCategory?: () => void;
+  initialPoNo?: string;
+  onPOCompleted?: (poId: string) => void;
 }
+
+const CATEGORIES_WITH_TECH_SPECS: AssetCategory[] = [
+  'Workstation PC',
+  'Industrial Laptop',
+  'Server',
+];
 
 interface POUnitEntry {
   itemCode: string;
@@ -30,6 +38,10 @@ interface POUnitEntry {
   category: AssetCategory;
   costPKR: number;
   warrantyEnd: string;
+  cpu: string;
+  ramGb: string;
+  storageGb: string;
+  os: string;
 }
 
 export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
@@ -40,6 +52,8 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
   itemCategories,
   onRegisterAsset,
   onOpenCreateCategory,
+  initialPoNo,
+  onPOCompleted,
 }) => {
   const [selectedPoNo, setSelectedPoNo] = useState<string>('');
   const [isPoMode, setIsPoMode] = useState(false);
@@ -55,6 +69,10 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
   const [warrantyEndDate, setWarrantyEndDate] = useState('');
   const [plantSite, setPlantSite] = useState<PlantId>('plant-1');
   const [locationRoom, setLocationRoom] = useState('Server Room 101');
+  const [manualCpu, setManualCpu] = useState('');
+  const [manualRamGb, setManualRamGb] = useState('');
+  const [manualStorageGb, setManualStorageGb] = useState('');
+  const [manualOs, setManualOs] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   // PO Mode State
@@ -69,8 +87,11 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setItemCode(generateNewItemCode());
+      if (initialPoNo) {
+        setSelectedPoNo(initialPoNo);
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, initialPoNo]);
 
   // Handle PO selection
   useEffect(() => {
@@ -94,6 +115,10 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
               category: item.category,
               costPKR: item.price,
               warrantyEnd: foundPO.deliveryDate || '2029-11-15',
+              cpu: item.techSpecs?.cpu || '',
+              ramGb: item.techSpecs?.ram?.replace(/\D/g, '') || '',
+              storageGb: item.techSpecs?.storage?.replace(/\D/g, '') || '',
+              os: item.techSpecs?.os || '',
             });
           }
         });
@@ -152,7 +177,14 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
       warrantyEnd: warrantyEndDate,
       costPKR: Number(costPKR),
       monitoringEnabled: true,
-      customSpecs: {},
+      customSpecs: CATEGORIES_WITH_TECH_SPECS.includes(selectedCategory)
+        ? {
+            cpu: manualCpu || undefined,
+            ramGb: manualRamGb ? parseInt(manualRamGb, 10) || undefined : undefined,
+            storageGb: manualStorageGb ? parseInt(manualStorageGb, 10) || undefined : undefined,
+            os: manualOs || undefined,
+          }
+        : {},
     });
 
     alert(`Device ${nextTag} registered successfully!`);
@@ -181,14 +213,26 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
         vendorId: activePO?.vendorId || 'ven-1',
         plantId: activePO?.plantId || 'plant-1',
         locationRoom: unit.location,
+        department: unit.department,
         status: 'Spare',
         purchaseDate: activePO?.date || new Date().toISOString().split('T')[0],
         warrantyEnd: unit.warrantyEnd,
         costPKR: unit.costPKR,
         monitoringEnabled: true,
-        customSpecs: {},
+        customSpecs: CATEGORIES_WITH_TECH_SPECS.includes(unit.category)
+          ? {
+              cpu: unit.cpu || undefined,
+              ramGb: unit.ramGb ? parseInt(unit.ramGb, 10) || undefined : undefined,
+              storageGb: unit.storageGb ? parseInt(unit.storageGb, 10) || undefined : undefined,
+              os: unit.os || undefined,
+            }
+          : {},
       });
     });
+
+    if (activePO && onPOCompleted) {
+      onPOCompleted(activePO.id);
+    }
 
     alert(`Successfully registered ${poUnits.length} devices from PO ${activePO?.orderNo}!`);
     onClose();
@@ -377,6 +421,57 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
               <p className="text-[11px] text-red-600 mt-0.5">{errors.warrantyEndDate}</p>
             )}
           </div>
+
+          {/* Technical Specifications (Only for Workstation PC, Industrial Laptop, Server) */}
+          {CATEGORIES_WITH_TECH_SPECS.includes(selectedCategory) && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2">
+              <span className="text-xs font-bold text-slate-800 block">
+                Technical Specifications ({selectedCategory})
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Processor (CPU)</label>
+                  <input
+                    type="text"
+                    value={manualCpu}
+                    onChange={(e) => setManualCpu(e.target.value)}
+                    placeholder="e.g. Intel Xeon Gold 6430"
+                    className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">RAM (GB)</label>
+                  <input
+                    type="text"
+                    value={manualRamGb}
+                    onChange={(e) => setManualRamGb(e.target.value)}
+                    placeholder="e.g. 64"
+                    className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Storage (GB)</label>
+                  <input
+                    type="text"
+                    value={manualStorageGb}
+                    onChange={(e) => setManualStorageGb(e.target.value)}
+                    placeholder="e.g. 1920"
+                    className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Operating System</label>
+                  <input
+                    type="text"
+                    value={manualOs}
+                    onChange={(e) => setManualOs(e.target.value)}
+                    placeholder="e.g. Windows 11 Pro / RHEL 9"
+                    className="w-full text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-800"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* PO Mode: Items fetched from completed PO */
@@ -487,6 +582,51 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
                               <option value="Security Systems">Security Systems</option>
                             </select>
                           </div>
+
+                          {CATEGORIES_WITH_TECH_SPECS.includes(unit.category) && (
+                            <div className="sm:col-span-4 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 mt-1 border-t border-slate-100">
+                              <div>
+                                <label className="text-[10px] text-slate-600 font-semibold block mb-0.5">Processor</label>
+                                <input
+                                  type="text"
+                                  value={unit.cpu}
+                                  onChange={(e) => updatePOUnit(globalIdx, 'cpu', e.target.value)}
+                                  placeholder="e.g. Xeon Gold"
+                                  className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-600 font-semibold block mb-0.5">RAM (GB)</label>
+                                <input
+                                  type="text"
+                                  value={unit.ramGb}
+                                  onChange={(e) => updatePOUnit(globalIdx, 'ramGb', e.target.value)}
+                                  placeholder="e.g. 64"
+                                  className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-600 font-semibold block mb-0.5">Storage (GB)</label>
+                                <input
+                                  type="text"
+                                  value={unit.storageGb}
+                                  onChange={(e) => updatePOUnit(globalIdx, 'storageGb', e.target.value)}
+                                  placeholder="e.g. 1920"
+                                  className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] text-slate-600 font-semibold block mb-0.5">Operating System</label>
+                                <input
+                                  type="text"
+                                  value={unit.os}
+                                  onChange={(e) => updatePOUnit(globalIdx, 'os', e.target.value)}
+                                  placeholder="e.g. RHEL 9 / Win 11"
+                                  className="w-full text-[11px] border border-slate-300 rounded px-2 py-1 bg-white"
+                                />
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })}

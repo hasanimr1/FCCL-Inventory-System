@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Minus, Square, FileText, Maximize2, Minimize2 } from 'lucide-react';
 
 /* ==========================================================================
@@ -278,7 +279,7 @@ export const FormModalWindow: React.FC<FormModalWindowProps> = ({
       ? 'bg-white w-full h-full flex flex-col overflow-hidden transition-all'
       : `bg-white rounded-xl shadow-2xl border border-slate-300 w-full ${maxWidthClass} overflow-hidden flex flex-col my-auto transition-all animate-in fade-in zoom-in-95 duration-150`;
 
-  return (
+  return createPortal(
     <div className={containerClass}>
       <div className={innerClass} role="dialog" aria-modal="true">
         {/* Dark Green Windows-Style Title Bar */}
@@ -402,6 +403,7 @@ export const FormModalWindow: React.FC<FormModalWindowProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

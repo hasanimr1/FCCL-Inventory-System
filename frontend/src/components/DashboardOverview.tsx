@@ -81,6 +81,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       : purchaseRequests.filter((pr) => pr.plantId === selectedPlant);
 
   const pendingPRs = scopedPRs.filter((pr) => pr.status === 'Pending Approval');
+  // Bug 7: Work orders routed to Admin Dashboard show here (status 'New' = pending admin assignment)
+  const pendingWorkOrders = scopedOrders.filter((wo) => wo.status === 'New');
   const totalValuation = scopedAssets.reduce((sum, asset) => sum + asset.costPKR, 0);
   const onlineCount = scopedAssets.filter((asset) => asset.liveStatus === 'Online').length;
   const offlineCount = scopedAssets.filter((asset) => asset.liveStatus === 'Offline').length;
@@ -343,6 +345,81 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               )}
             </div>
           </section>
+
+          {/* Section A2: Work Orders Routed to Admin Dashboard (Bug 7) */}
+          {pendingWorkOrders.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-lg bg-rose-100 text-rose-700">
+                  <ClipboardList className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-bold text-slate-900 text-sm">
+                      Work Orders Awaiting Admin Assignment
+                    </h2>
+                    <span className="rounded-full bg-rose-100 text-rose-900 border border-rose-300 px-2 py-0.5 text-[10px] font-bold font-mono">
+                      {pendingWorkOrders.length} Pending
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    Work orders routed by engineers for administrative review and technician assignment
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => onNavigate('workorders')}
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#00783d] hover:text-[#063d2a] cursor-pointer"
+              >
+                <span>All Work Orders</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3">
+              {pendingWorkOrders.map((wo) => (
+                <div
+                  key={wo.id}
+                  className="rounded-xl border border-rose-200 bg-rose-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold bg-white text-slate-900 px-2 py-0.5 rounded border border-slate-200">
+                        {wo.workOrderNumber}
+                      </span>
+                      <span className="text-[10px] font-bold uppercase bg-rose-200/80 text-rose-900 px-2 py-0.5 rounded">
+                        {wo.status}
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
+                          wo.priority === 'Critical'
+                            ? 'bg-red-100 text-red-800 border border-red-200'
+                            : wo.priority === 'High'
+                            ? 'bg-orange-100 text-orange-800'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {wo.priority}
+                      </span>
+                    </div>
+                    <h3 className="font-bold text-xs text-slate-900">{wo.title}</h3>
+                    <p className="text-[11px] text-slate-600">
+                      Asset: <strong className="text-slate-800">{wo.assetTag}</strong>{wo.technicianName ? ` · ${wo.technicianName}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => onNavigate('workorders')}
+                      className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition cursor-pointer"
+                    >
+                      Assign &amp; Manage
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+          )}
 
           {/* Section B: All 4 Manufacturing Plants At-A-Glance (1-Click Filtering) */}
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
