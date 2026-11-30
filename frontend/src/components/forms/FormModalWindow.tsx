@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Minus, Square, FileText, Maximize2, Minimize2 } from 'lucide-react';
 
@@ -88,32 +88,30 @@ export const MinimizedTabsDock: React.FC = () => {
 
       {/* Tabs Container: Pile when resting, organized vertical shelf when hovered */}
       <div
-        className={`transition-all duration-300 ease-out flex ${
-          isHovered
+        className={`transition-all duration-300 ease-out flex ${isHovered
             ? 'flex-col-reverse gap-2.5 p-3 bg-slate-900/70 rounded-xl backdrop-blur-md shadow-2xl border border-white/20 max-h-[80vh] overflow-y-auto'
             : 'relative h-14 w-80'
-        }`}
+          }`}
       >
         {tabs.map((tab, idx) => {
           const stackStyle: React.CSSProperties = isHovered
             ? { transform: 'none', position: 'relative' }
             : {
-                position: 'absolute',
-                bottom: `${idx * 6}px`,
-                left: `${idx * 6}px`,
-                zIndex: 10 + idx,
-              };
+              position: 'absolute',
+              bottom: `${idx * 6}px`,
+              left: `${idx * 6}px`,
+              zIndex: 10 + idx,
+            };
 
           return (
             <div
               key={tab.id}
               style={stackStyle}
               onClick={tab.restore}
-              className={`w-80 h-13 bg-white rounded-lg shadow-xl border border-slate-300 flex items-center justify-between px-3.5 cursor-pointer transition-all duration-200 ${
-                isHovered
+              className={`w-80 h-13 bg-white rounded-lg shadow-xl border border-slate-300 flex items-center justify-between px-3.5 cursor-pointer transition-all duration-200 ${isHovered
                   ? 'hover:translate-x-2 hover:shadow-2xl hover:border-[#0c4228] bg-white'
                   : 'hover:shadow-2xl'
-              }`}
+                }`}
             >
               <div className="flex items-center gap-2.5 overflow-hidden">
                 <div className="w-7 h-7 rounded-md bg-[#0c4228] text-white flex items-center justify-center shrink-0 shadow-2xs">
@@ -185,6 +183,7 @@ export interface FormModalWindowProps {
   onSecondaryAction?: () => void;
   secondaryActionIcon?: React.ReactNode;
   isSubmitting?: boolean;
+  onRequestCancel?: () => void;
 }
 
 export const FormModalWindow: React.FC<FormModalWindowProps> = ({
@@ -209,9 +208,15 @@ export const FormModalWindow: React.FC<FormModalWindowProps> = ({
   onSecondaryAction,
   secondaryActionIcon,
   isSubmitting = false,
+  onRequestCancel,
 }) => {
   const modalId = useId();
+  const titleId = useId();
   const [size, setSize] = useState<'normal' | 'minimized' | 'maximized'>('normal');
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onRequestCancelRef = useRef(onRequestCancel);
+  onRequestCancelRef.current = onRequestCancel;
 
   // Strictly ensure size resets to 'normal' whenever modal opens or closes
   useEffect(() => {
@@ -231,7 +236,7 @@ export const FormModalWindow: React.FC<FormModalWindowProps> = ({
         restore: () => setSize('normal'),
         close: () => {
           setSize('normal');
-          onClose();
+          onCloseRef.current();
         },
       });
     } else {
@@ -245,10 +250,31 @@ export const FormModalWindow: React.FC<FormModalWindowProps> = ({
 
   // Guaranteed safe close that resets state to 'normal'
   const handleClose = () => {
+    if (onRequestCancelRef.current) {
+      onRequestCancelRef.current();
+      return;
+    }
     setSize('normal');
     minimizedTabsStore.unregister(modalId);
-    onClose();
+    onCloseRef.current();
   };
+
+  useEffect(() => {
+    if (!isOpen || size === 'minimized') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) {
+        if (onRequestCancelRef.current) {
+          onRequestCancelRef.current();
+        } else {
+          setSize('normal');
+          minimizedTabsStore.unregister(modalId);
+          onCloseRef.current();
+        }
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, size, isSubmitting, modalId]);
 
   if (!isOpen) return null;
 
@@ -281,14 +307,14 @@ export const FormModalWindow: React.FC<FormModalWindowProps> = ({
 
   return createPortal(
     <div className={containerClass}>
-      <div className={innerClass} role="dialog" aria-modal="true">
+      <div className={innerClass} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         {/* Dark Green Windows-Style Title Bar */}
         <div className="bg-[#0c4228] text-white px-4 py-2.5 flex items-center justify-between select-none">
           <div className="flex items-center gap-2.5">
             <div className="w-5 h-5 rounded border border-white/30 flex items-center justify-center bg-white/10">
               <FileText className="w-3.5 h-3.5 text-white" />
             </div>
-            <span className="text-sm font-semibold tracking-wide text-white">{title}</span>
+            <span id={titleId} className="text-sm font-semibold tracking-wide text-white">{title}</span>
           </div>
 
           {/* Windows-style control buttons */}

@@ -10,6 +10,7 @@ import {
   Employee,
   PurchaseOrder,
   ItemCategory,
+  AuditLog,
 } from '../types/inventory.ts';
 import { formatPKR, checkRackCollision, getDeviceNumber, formatDeviceName } from '../utils/inventoryRules.ts';
 import { DeviceStatusDonut } from './DeviceStatusDonut.tsx';
@@ -50,12 +51,14 @@ interface AssetInventoryViewProps {
   employees: Employee[];
   completedPOs?: PurchaseOrder[];
   itemCategories?: ItemCategory[];
+  auditLogs?: AuditLog[];
   selectedPlant: PlantId | 'all';
-  onAddAsset: (asset: Omit<Asset, 'id' | 'liveStatus'>) => void;
+  onAddAsset: (asset: Omit<Asset, 'id' | 'liveStatus'>) => Promise<void> | void;
+  onUpdateAsset?: (assetId: string, updatedFields: Partial<Asset>) => Promise<void> | void;
   onUpdateAssetStatus: (assetId: string, status: AssetLifecycleStatus) => void;
   onAssignAsset: (assetId: string, employeeId: string) => void;
-  onSaveCategory?: (category: ItemCategory) => void;
-  onSaveEmployee?: (employee: Omit<Employee, 'id' | 'assignedAssetTags'>) => void;
+  onSaveCategory?: (category: ItemCategory, originalCode?: string) => Promise<void> | void;
+  onSaveEmployee?: (employee: Omit<Employee, 'id' | 'assignedAssetTags'>, editingId?: string) => Promise<void> | void;
   onSimulateHeartbeat?: (assetId: string) => void;
   onSimulateDisconnect?: (assetId: string) => void;
   onSimulateHardwareChange?: (assetId: string, field: string, oldValue: string, newValue: string) => void;
@@ -69,8 +72,10 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   employees,
   completedPOs = [],
   itemCategories = [],
+  auditLogs = [],
   selectedPlant,
   onAddAsset,
+  onUpdateAsset,
   onUpdateAssetStatus,
   onAssignAsset,
   onSaveCategory,
@@ -89,6 +94,7 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   const [qrModalAsset, setQrModalAsset] = useState<Asset | null>(null);
   const [issueModalAsset, setIssueModalAsset] = useState<Asset | null>(null);
   const [openMenuAssetId, setOpenMenuAssetId] = useState<string | null>(null);
+  const [editingCategoryCode, setEditingCategoryCode] = useState<string | undefined>(undefined);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   React.useEffect(() => {
@@ -551,12 +557,12 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                       <td className="py-3.5 px-4">
                         <span
                           className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold ${asset.status === 'In Use'
-                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                              : asset.status === 'Spare'
-                                ? 'bg-sky-50 text-sky-800 border border-sky-200'
-                                : asset.status === 'In Repair'
-                                  ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : asset.status === 'Spare'
+                              ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                              : asset.status === 'In Repair'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
                             }`}
                         >
                           {asset.status}
@@ -591,8 +597,8 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                             type="button"
                             onClick={() => setOpenMenuAssetId(openMenuAssetId === asset.id ? null : asset.id)}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer shadow-2xs ${openMenuAssetId === asset.id
-                                ? 'bg-[#0c4228] text-white border-[#0c4228]'
-                                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                              ? 'bg-[#0c4228] text-white border-[#0c4228]'
+                              : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
                               }`}
                             aria-expanded={openMenuAssetId === asset.id}
                             title="Inspect & Issue Device Options"
@@ -887,8 +893,14 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
         completedPOs={completedPOs}
         vendors={vendors}
         itemCategories={itemCategories}
+        existingAssets={assets}
+        auditLogs={auditLogs}
         onRegisterAsset={onAddAsset}
-        onOpenCreateCategory={() => setIsCategoryModalOpen(true)}
+        onUpdateAsset={onUpdateAsset}
+        onOpenCreateCategory={(editCode) => {
+          setEditingCategoryCode(editCode);
+          setIsCategoryModalOpen(true);
+        }}
       />
 
       {/* =========================================================================
@@ -896,10 +908,15 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
           ========================================================================= */}
       <CreateItemCategoryModal
         isOpen={isCategoryModalOpen}
-        onClose={() => setIsCategoryModalOpen(false)}
+        onClose={() => {
+          setIsCategoryModalOpen(false);
+          setEditingCategoryCode(undefined);
+        }}
         existingCategories={itemCategories}
-        onSaveCategory={(cat) => {
-          if (onSaveCategory) onSaveCategory(cat);
+        initialSelectedCode={editingCategoryCode}
+        auditLogs={auditLogs}
+        onSaveCategory={(cat, origCode) => {
+          if (onSaveCategory) return onSaveCategory(cat, origCode);
         }}
       />
 
@@ -910,8 +927,9 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
         isOpen={isEmployeeModalOpen}
         onClose={() => setIsEmployeeModalOpen(false)}
         existingEmployees={employees}
-        onSaveEmployee={(emp) => {
-          if (onSaveEmployee) onSaveEmployee(emp);
+        auditLogs={auditLogs}
+        onSaveEmployee={(emp, editingId) => {
+          if (onSaveEmployee) return onSaveEmployee(emp, editingId);
         }}
       />
 
@@ -955,12 +973,11 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
               </button>
               <button
                 onClick={() => {
-                  alert('Device template spreadsheet loaded successfully.');
                   setIsImportModalOpen(false);
                 }}
                 className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
               >
-                Simulate Ingestion
+                Confirm Ingestion
               </button>
             </div>
           </div>

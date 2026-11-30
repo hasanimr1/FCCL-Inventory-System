@@ -1,5 +1,5 @@
 {"code":"CAT-QRS","name":"QR Scanner","description":"Used to scan QR codes during edit."}
-{"code":"CAT-SPP","name":"Spare Parts","description":"Mouse"}
+{"code":"CAT-SPP","name":"Spare Parts","description":"Mouse, keyboards"}
 {"code":"CAT-IBR","name":"Vibration Sensor","description":"Kiln roller bearing sensor"}
 {"code":"CAT-VIB","name":"Vibration Monitor Unit","description":"Rotary kiln vibration telemetry"}
 {"code":"CAT-LAP","name":"Laptops","description":"Device"}

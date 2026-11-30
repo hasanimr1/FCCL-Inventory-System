@@ -16,101 +16,87 @@ public class CategoriesController : ControllerBase
     }
 
     [HttpGet]
-    public IActionResult GetAll()
+    public IActionResult GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
     {
         var categories = _db.GetCollection("itemCategories");
-        return Ok(categories);
+        return Ok(JsonDatabaseService.Paginate(categories, page, pageSize));
     }
 
     [HttpPost]
     public IActionResult Create([FromBody] JsonObject category)
     {
-        string? code = category["code"]?.ToString();
-        var categories = _db.GetCollection("itemCategories");
-
-        // Helper to extract 3 letters after CAT-
-        static string Extract3Letters(string? c)
+        string? name = category["name"]?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
         {
-            if (string.IsNullOrWhiteSpace(c)) return "";
-            string clean = c.Replace("CAT-", "", StringComparison.OrdinalIgnoreCase).Replace("-", "");
-            return clean.Length >= 3 ? clean.Substring(0, 3).ToUpperInvariant() : clean.ToUpperInvariant();
+            return BadRequest(new { error = "Category name is required." });
         }
 
-        var existing3LetterCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var node in categories)
+        string? code = category["code"]?.ToString()?.Trim();
+        string description = category["description"]?.ToString()?.Trim() ?? "";
+
+        var (item, created) = _db.UpsertCategoryAtomic(code, name, description);
+        string resolvedCode = item["code"]?.ToString() ?? code ?? "";
+        _db.AppendAuditLog(
+            User?.Identity?.Name ?? "System Administrator",
+            "System Admin",
+            created ? "Created Item Category" : "Updated Item Category",
+            "Category",
+            resolvedCode,
+            $"{(created ? "Created" : "Updated")} category \"{name}\" ({resolvedCode}): {description}");
+
+        return created
+            ? StatusCode(StatusCodes.Status201Created, item)
+            : Ok(item);
+    }
+
+    [HttpPut("{code}")]
+    public IActionResult Update(string code, [FromBody] JsonObject category)
+    {
+        string? name = category["name"]?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
         {
-            if (node is JsonObject catObj)
-            {
-                string cCode = catObj["code"]?.ToString() ?? "";
-                string three = Extract3Letters(cCode);
-                if (!string.IsNullOrEmpty(three)) existing3LetterCodes.Add(three);
-            }
+            return BadRequest(new { error = "Category name is required." });
         }
 
-        string rawName = category["name"]?.ToString() ?? "General Equipment";
-        string cleanLetters = new string(rawName.Where(char.IsLetter).ToArray()).ToUpperInvariant();
-        if (cleanLetters.Length < 3) cleanLetters = cleanLetters.PadRight(3, 'X');
+        string description = category["description"]?.ToString()?.Trim() ?? "";
+        string newCode = category["code"]?.ToString()?.Trim().ToUpperInvariant() ?? code.ToUpperInvariant();
 
-        if (string.IsNullOrWhiteSpace(code) || existing3LetterCodes.Contains(Extract3Letters(code)))
-        {
-            // Determine unique 3-letter candidate
-            string chosen3 = "";
-            for (int i = 0; i <= cleanLetters.Length - 3; i++)
-            {
-                string candidate = cleanLetters.Substring(i, 3);
-                if (!existing3LetterCodes.Contains(candidate))
-                {
-                    chosen3 = candidate;
-                    break;
-                }
-            }
-
-            if (string.IsNullOrEmpty(chosen3))
-            {
-                string prefix2 = cleanLetters.Substring(0, 2);
-                const string alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-                foreach (char ch in alpha)
-                {
-                    string candidate = $"{prefix2}{ch}";
-                    if (!existing3LetterCodes.Contains(candidate))
-                    {
-                        chosen3 = candidate;
-                        break;
-                    }
-                }
-            }
-
-            if (string.IsNullOrEmpty(chosen3))
-            {
-                chosen3 = $"C{new Random().Next(10, 99)}";
-            }
-
-            code = $"CAT-{chosen3}";
-            category["code"] = code;
-        }
-
-        // Upsert if exact code already exists
-        bool exists = _db.UpdateItem("itemCategories",
+        bool updated = _db.UpdateItem("itemCategories",
             c => string.Equals(c["code"]?.ToString(), code, StringComparison.OrdinalIgnoreCase),
-            c =>
+            existing =>
             {
-                c["name"] = category["name"]?.ToString() ?? c["name"]?.ToString();
-                c["description"] = category["description"]?.ToString() ?? c["description"]?.ToString();
+                existing["code"] = newCode;
+                existing["name"] = name;
+                existing["description"] = description;
             });
 
-        if (!exists)
+        if (!updated)
         {
-            var newCategory = new JsonObject
-            {
-                ["code"] = code,
-                ["name"] = category["name"]?.ToString() ?? "",
-                ["description"] = category["description"]?.ToString() ?? ""
-            };
-            var added = _db.AddItem("itemCategories", newCategory);
-            return StatusCode(StatusCodes.Status201Created, added);
+            return NotFound(new { error = $"Category '{code}' not found." });
         }
 
-        var updated = _db.GetItem("itemCategories", c => string.Equals(c["code"]?.ToString(), code, StringComparison.OrdinalIgnoreCase));
-        return Ok(updated);
+        _db.AppendAuditLog(
+            User?.Identity?.Name ?? "System Administrator",
+            "System Admin",
+            "Updated Item Category",
+            "Category",
+            newCode,
+            $"Updated category {code} -> {newCode} (Name: \"{name}\", Description: \"{description}\")");
+
+        var item = _db.GetItem("itemCategories",
+            c => string.Equals(c["code"]?.ToString(), newCode, StringComparison.OrdinalIgnoreCase));
+        return Ok(item);
+    }
+
+    [HttpDelete("{code}")]
+    public IActionResult Delete(string code)
+    {
+        bool deleted = _db.DeleteItem("itemCategories", c =>
+            string.Equals(c["code"]?.ToString(), code, StringComparison.OrdinalIgnoreCase));
+        if (!deleted)
+        {
+            return NotFound(new { error = $"Category '{code}' not found." });
+        }
+        return NoContent();
     }
 }

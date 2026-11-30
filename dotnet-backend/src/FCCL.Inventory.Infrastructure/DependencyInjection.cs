@@ -14,6 +14,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();
         services.AddSingleton<JsonDatabaseService>();
+        services.AddSingleton<INotificationService, NotificationService>();
 
         bool useInMemory = configuration.GetValue<bool>("UseInMemoryDatabase", true);
         string? connectionString = configuration.GetConnectionString("DefaultConnection");

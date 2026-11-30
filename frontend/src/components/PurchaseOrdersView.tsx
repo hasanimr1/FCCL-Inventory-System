@@ -11,6 +11,7 @@ import {
   PurchaseOrderItem,
   POStatus,
   ItemCategory,
+  AuditLog,
 } from '../types/inventory.ts';
 import { formatPKR } from '../utils/inventoryRules.ts';
 import { hasPermission } from '../utils/rbac.ts';
@@ -49,14 +50,17 @@ interface PurchaseOrdersViewProps {
   vendors: Vendor[];
   assets: Asset[];
   itemCategories?: ItemCategory[];
+  auditLogs?: AuditLog[];
   selectedPlant: PlantId | 'all';
   currentRole: UserRole;
   currentUserName: string;
-  onAddPR: (pr: PurchaseRequest) => void;
+  onAddPR: (pr: PurchaseRequest) => Promise<void> | void;
   onApprovePR: (prId: string, decision: 'Approved' | 'Rejected', comments?: string) => void;
   onAddPO: (po: PurchaseOrder, updatedPR: PurchaseRequest) => void;
-  onCompletePO: (poId: string) => void;
-  onRegisterAsset?: (asset: Omit<Asset, 'id' | 'liveStatus'>) => void;
+  onUpdatePendingPO?: (po: PurchaseOrder) => Promise<void> | void;
+  onCompletePO: (poId: string, skipAutoInduct?: boolean) => void;
+  onRegisterAsset?: (asset: Omit<Asset, 'id' | 'liveStatus'>) => Promise<void> | void;
+  onUpdateAsset?: (assetId: string, updatedFields: Partial<Asset>) => Promise<void> | void;
   onNavigateToAssets: () => void;
   onNavigateToVendor: (vendorId: string) => void;
   initialSelectedPOId?: string;
@@ -69,6 +73,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   vendors,
   assets,
   itemCategories = [],
+  auditLogs = [],
   selectedPlant,
   currentRole,
   currentUserName,
@@ -77,6 +82,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   onAddPO,
   onCompletePO,
   onRegisterAsset,
+  onUpdatePendingPO,
+  onUpdateAsset,
   onNavigateToAssets,
   onNavigateToVendor,
   initialSelectedPOId,
@@ -307,11 +314,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       {/* Feedback Banner */}
       {feedbackBanner && (
         <div
-          className={`p-4 rounded-xl border flex items-start justify-between gap-3 text-xs ${
-            feedbackBanner.type === 'success'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-red-50 border-red-300 text-red-900'
-          }`}
+          className={`p-4 rounded-xl border flex items-start justify-between gap-3 text-xs ${feedbackBanner.type === 'success'
+            ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            : 'bg-red-50 border-red-300 text-red-900'
+            }`}
         >
           <div className="flex items-center gap-2">
             {feedbackBanner.type === 'success' ? (
@@ -335,22 +341,20 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => setActiveSubTab('requests')}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
-              activeSubTab === 'requests'
-                ? 'bg-[#063d2a] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${activeSubTab === 'requests'
+              ? 'bg-[#063d2a] text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             All Purchase Requests ({purchaseRequests.length})
           </button>
 
           <button
             onClick={() => setActiveSubTab('approval_queue')}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-              activeSubTab === 'approval_queue'
-                ? 'bg-amber-600 text-white shadow-sm'
-                : 'text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200'
-            }`}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${activeSubTab === 'approval_queue'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200'
+              }`}
           >
             <span>Admin Approval Queue</span>
             {pendingApprovalCount > 0 && (
@@ -362,11 +366,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
 
           <button
             onClick={() => setActiveSubTab('orders')}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${
-              activeSubTab === 'orders'
-                ? 'bg-[#063d2a] text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3 py-1.5 text-xs font-bold rounded-lg transition cursor-pointer ${activeSubTab === 'orders'
+              ? 'bg-[#063d2a] text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             Purchase Orders ({purchaseOrders.length})
           </button>
@@ -410,11 +413,10 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             {po.orderNo}
                           </span>
                           <span
-                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                              isCompleted
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-blue-100 text-blue-800'
-                            }`}
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${isCompleted
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-blue-100 text-blue-800'
+                              }`}
                           >
                             {po.orderStatus}
                           </span>
@@ -505,24 +507,22 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             {pr.prNumber}
                           </span>
                           <span
-                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
-                              isPending
-                                ? 'bg-amber-100 text-amber-800'
-                                : isApproved
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${isPending
+                              ? 'bg-amber-100 text-amber-800'
+                              : isApproved
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : isConverted
-                                ? 'bg-blue-100 text-blue-800'
-                                : 'bg-red-100 text-red-800'
-                            }`}
+                                  ? 'bg-blue-100 text-blue-800'
+                                  : 'bg-red-100 text-red-800'
+                              }`}
                           >
                             {pr.status}
                           </span>
                           <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded ${
-                              pr.priority === 'Critical'
-                                ? 'bg-red-50 text-red-700 border border-red-200'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded ${pr.priority === 'Critical'
+                              ? 'bg-red-50 text-red-700 border border-red-200'
+                              : 'bg-slate-100 text-slate-600'
+                              }`}
                           >
                             Priority: {pr.priority}
                           </span>
@@ -973,17 +973,15 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
       <CreatePurchaseRequestModal
         isOpen={isPRModalOpen}
         onClose={() => setIsPRModalOpen(false)}
-        pendingPOs={purchaseOrders.filter((p) => p.orderStatus === 'Started')}
+        pendingPOs={purchaseOrders.filter((p) => p.orderStatus === 'Started' || (p as any).status === 'Issued')}
         vendors={vendors}
+        auditLogs={auditLogs}
         currentRole={currentRole}
         currentUserName={currentUserName}
         onSubmitPR={(newPR) => {
-          onAddPR(newPR);
-          setFeedbackBanner({
-            type: 'success',
-            message: `Purchase Request ${newPR.prNumber} created and routed to Admin Dashboard for approval.`,
-          });
+          return onAddPR(newPR);
         }}
+        onUpdatePendingPO={onUpdatePendingPO}
       />
 
       {/* =========================================================================
@@ -996,10 +994,13 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           completedPOs={purchaseOrders}
           vendors={vendors}
           itemCategories={itemCategories}
+          existingAssets={assets}
+          auditLogs={auditLogs}
           initialPoNo={poToInduct.orderNo}
           onRegisterAsset={onRegisterAsset}
+          onUpdateAsset={onUpdateAsset}
           onPOCompleted={(poId) => {
-            onCompletePO(poId);
+            onCompletePO(poId, true);
             setFeedbackBanner({
               type: 'success',
               message: `Purchase Order ${poToInduct.orderNo} completed and devices registered with serial numbers & specifications!`,
@@ -1027,7 +1028,7 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleGeneratePOSubmit} className="p-6 space-y-4 text-xs">
+            <form onSubmit={handleGeneratePOSubmit} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
               <div className="p-3 bg-slate-50 border rounded-lg space-y-1">
                 <div className="font-bold text-slate-800">{selectedPRForPO.title}</div>
                 <div className="text-slate-500">

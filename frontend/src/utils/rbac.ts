@@ -20,7 +20,8 @@ export type Permission =
   | 'GENERATE_PURCHASE_ORDER'
   | 'COMPLETE_PURCHASE_ORDER'
   | 'VIEW_AUDIT_TRAIL'
-  | 'TAMPER_AUDIT_DEMO';
+  | 'TAMPER_AUDIT_DEMO'
+  | 'MANAGE_USERS';
 
 export interface RoleConfig {
   role: UserRole;
@@ -35,7 +36,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
     role: 'System Admin',
     displayName: 'System Admin',
     description: 'Highest-level system authority.',
-    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers', 'audit'],
+    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers', 'audit', 'users'],
     permissions: [
       'VIEW_OVERVIEW',
       'VIEW_ASSETS',
@@ -57,6 +58,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
       'COMPLETE_PURCHASE_ORDER',
       'VIEW_AUDIT_TRAIL',
       'TAMPER_AUDIT_DEMO',
+      'MANAGE_USERS',
     ],
   },
   'Admin': {

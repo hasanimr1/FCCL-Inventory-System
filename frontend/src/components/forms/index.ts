@@ -8,3 +8,6 @@ export * from './AddVendorModal.tsx';
 export * from './AddEmployeeModal.tsx';
 export * from './IssueDeviceModal.tsx';
 export * from './PurchaseOrderSelectorModal.tsx';
+export * from './ConfirmDialog.tsx';
+export * from './EntityAuditModal.tsx';
+export * from './EntityLookupModal.tsx';

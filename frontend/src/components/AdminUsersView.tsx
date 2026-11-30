@@ -1,0 +1,693 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Users,
+  UserPlus,
+  Search,
+  Shield,
+  Edit3,
+  Power,
+  Unlock,
+  Bell,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
+import {
+  ManagedUserRecord,
+  NotificationDeliveryRecord,
+  fetchUsersApi,
+  createUserApi,
+  updateUserApi,
+  updateUserStatusApi,
+  fetchNotificationLogsApi,
+} from '../utils/apiService.ts';
+import { useDebouncedValue } from '../utils/useDebouncedValue.ts';
+import { FormModalWindow } from './forms/FormModalWindow.tsx';
+import { ConfirmDialog } from './forms/ConfirmDialog.tsx';
+import { UserRole } from '../types/inventory.ts';
+
+interface AdminUsersViewProps {
+  currentRole: UserRole;
+  currentUsername: string;
+}
+
+const ROLE_OPTIONS = ['System Admin', 'Admin', 'Employee', 'Auditor', 'Operator', 'Procurement Officer'];
+
+export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
+  currentRole,
+  currentUsername,
+}) => {
+  const isSystemAdmin = currentRole === 'System Admin';
+
+  const [users, setUsers] = useState<ManagedUserRecord[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize] = useState(25);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebouncedValue(searchQuery, 200);
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  // Notification Logs Drawer/Section
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationDeliveryRecord[]>([]);
+
+  // Create / Edit User Modal
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<ManagedUserRecord | null>(null);
+  const [formUsername, setFormUsername] = useState('');
+  const [formFullName, setFormFullName] = useState('');
+  const [formRole, setFormRole] = useState('Employee');
+  const [formDepartment, setFormDepartment] = useState('IT Infrastructure');
+  const [formPlantId, setFormPlantId] = useState('plant-1');
+  const [formStatus, setFormStatus] = useState<'Active' | 'Inactive'>('Active');
+  const [formPin, setFormPin] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Confirm Dialogs
+  const [modalConfirm, setModalConfirm] = useState<'save' | 'cancel' | null>(null);
+  const [statusConfirmTarget, setStatusConfirmTarget] = useState<{
+    user: ManagedUserRecord;
+    nextStatus: 'Active' | 'Inactive';
+    unlock?: boolean;
+  } | null>(null);
+
+  const loadUsers = useCallback(
+    async (signal?: AbortSignal) => {
+      setIsLoading(true);
+      setError(null);
+      try {
+        const res = await fetchUsersApi(
+          {
+            search: debouncedSearch || undefined,
+            role: roleFilter,
+            status: statusFilter,
+            page,
+            pageSize,
+          },
+          signal
+        );
+        if (!signal?.aborted) {
+          setUsers(Array.isArray(res.items) ? res.items : []);
+          setTotalCount(res.totalCount ?? 0);
+          setTotalPages(Math.max(1, res.totalPages ?? 1));
+        }
+      } catch (err) {
+        if ((err as Error)?.name !== 'AbortError') {
+          setError(err instanceof Error ? err.message : 'Failed to load users.');
+        }
+      } finally {
+        if (!signal?.aborted) setIsLoading(false);
+      }
+    },
+    [debouncedSearch, roleFilter, statusFilter, page, pageSize]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadUsers(controller.signal);
+    return () => controller.abort();
+  }, [loadUsers]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [debouncedSearch, roleFilter, statusFilter]);
+
+  const loadNotifications = async () => {
+    const list = await fetchNotificationLogsApi();
+    setNotifications(list);
+  };
+
+  const openCreateModal = () => {
+    setEditingUser(null);
+    setFormUsername('');
+    setFormFullName('');
+    setFormRole('Employee');
+    setFormDepartment('IT Infrastructure');
+    setFormPlantId('plant-1');
+    setFormStatus('Active');
+    setFormPin('');
+    setFormError(null);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (u: ManagedUserRecord) => {
+    setEditingUser(u);
+    setFormUsername(u.username);
+    setFormFullName(u.fullName);
+    setFormRole(u.role);
+    setFormDepartment(u.department || 'IT Infrastructure');
+    setFormPlantId(u.plantId || 'plant-1');
+    setFormStatus(u.status || 'Active');
+    setFormPin('');
+    setFormError(null);
+    setIsModalOpen(true);
+  };
+
+  const validateForm = () => {
+    if (!editingUser && !formUsername.trim()) {
+      setFormError('Username / email is required.');
+      return false;
+    }
+    if (!formFullName.trim()) {
+      setFormError('Full Name is required.');
+      return false;
+    }
+    if (!editingUser && (!/^\d{6,}$/.test(formPin.trim()))) {
+      setFormError('Numeric PIN of at least 6 digits is required for new users.');
+      return false;
+    }
+    if (editingUser && formPin.trim() && !/^\d{6,}$/.test(formPin.trim())) {
+      setFormError('If resetting PIN, it must be at least 6 numeric digits.');
+      return false;
+    }
+    setFormError(null);
+    return true;
+  };
+
+  const executeModalConfirm = async () => {
+    const action = modalConfirm;
+    setModalConfirm(null);
+    if (!action) return;
+
+    if (action === 'cancel') {
+      setIsModalOpen(false);
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFormError(null);
+    try {
+      if (editingUser) {
+        await updateUserApi(editingUser.id, {
+          fullName: formFullName.trim(),
+          role: formRole,
+          department: formDepartment.trim(),
+          plantId: formPlantId,
+          status: formStatus,
+          pin: formPin.trim() || undefined,
+        });
+        setBanner({ type: 'success', text: `User "${formUsername}" updated successfully.` });
+      } else {
+        await createUserApi({
+          username: formUsername.trim(),
+          fullName: formFullName.trim(),
+          role: formRole,
+          department: formDepartment.trim(),
+          plantId: formPlantId,
+          pin: formPin.trim(),
+          status: formStatus,
+        });
+        setBanner({ type: 'success', text: `User "${formUsername.trim()}" created successfully.` });
+      }
+      setIsModalOpen(false);
+      await loadUsers();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to save user.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const executeStatusConfirm = async () => {
+    const target = statusConfirmTarget;
+    setStatusConfirmTarget(null);
+    if (!target) return;
+    try {
+      await updateUserStatusApi(target.user.id, target.nextStatus, target.unlock);
+      setBanner({
+        type: 'success',
+        text: target.unlock
+          ? `Account "${target.user.username}" unlocked.`
+          : `User "${target.user.username}" set to ${target.nextStatus}.`,
+      });
+      await loadUsers();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to update user status.',
+      });
+    }
+  };
+
+  if (!isSystemAdmin) {
+    return (
+      <div className="p-8 bg-white border border-rose-200 rounded-xl text-center space-y-2">
+        <Shield className="w-8 h-8 text-rose-500 mx-auto" />
+        <h2 className="text-sm font-bold text-slate-900">Restricted Admin Area</h2>
+        <p className="text-xs text-slate-600">
+          User &amp; Role Management is restricted to System Administrators.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wider">
+            <Shield className="w-3.5 h-3.5 text-[#0c4228]" />
+            <span>System Administration</span>
+          </div>
+          <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight mt-1">
+            Admin User &amp; Role Management
+          </h1>
+          <p className="text-xs text-slate-600 mt-1">
+            Manage system accounts, RBAC roles, PIN resets, account locks, and inspect SMTP / Webhook notification deliveries.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !showNotifications;
+              setShowNotifications(next);
+              if (next) loadNotifications();
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition cursor-pointer"
+          >
+            <Bell className="w-3.5 h-3.5 text-[#0c4228]" />
+            <span>{showNotifications ? 'Hide Notifications' : 'Notification Logs'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0c4228] hover:bg-[#08301d] rounded-lg shadow-xs transition cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add User</span>
+          </button>
+        </div>
+      </div>
+
+      {banner && (
+        <div
+          className={`p-3 rounded-lg border text-xs font-semibold flex items-center justify-between ${
+            banner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            {banner.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-600" />
+            )}
+            {banner.text}
+          </span>
+          <button type="button" onClick={() => setBanner(null)} className="text-xs underline cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Recent SMTP & Webhook Notification Log Panel */}
+      {showNotifications && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              Recent SMTP &amp; Webhook Notification Deliveries
+            </h2>
+            <button
+              type="button"
+              onClick={loadNotifications}
+              className="text-xs font-semibold text-[#0c4228] hover:underline cursor-pointer"
+            >
+              Refresh
+            </button>
+          </div>
+          {notifications.length === 0 ? (
+            <p className="text-xs text-slate-500">No notification deliveries recorded in this server session yet.</p>
+          ) : (
+            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 text-xs">
+              {notifications.map((n) => (
+                <div key={n.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-bold">
+                      {n.channel}
+                    </span>
+                    <span className="font-semibold text-slate-800">{n.eventType}</span>
+                    <span className="text-slate-500">{n.detail}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      n.status === 'Delivered'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : n.status === 'Failed'
+                        ? 'bg-rose-50 text-rose-700'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {n.status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Search & Filters */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search users by username, full name, department, or role..."
+            className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50/50 focus:outline-none focus:border-[#0c4228]"
+          />
+        </div>
+
+        <select
+          aria-label="Filter by role"
+          value={roleFilter}
+          onChange={(e) => setRoleFilter(e.target.value)}
+          className="px-3 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700"
+        >
+          <option value="all">All Roles</option>
+          {ROLE_OPTIONS.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3 py-2 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700"
+        >
+          <option value="all">All Statuses</option>
+          <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
+        </select>
+      </div>
+
+      {/* Users Table */}
+      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        {error && (
+          <div className="p-4 bg-rose-50 border-b border-rose-200 text-rose-800 text-xs font-semibold">
+            {error}
+          </div>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
+                <th className="py-3 px-4">Username</th>
+                <th className="py-3 px-4">Full Name</th>
+                <th className="py-3 px-4">Role</th>
+                <th className="py-3 px-4">Department</th>
+                <th className="py-3 px-4">Plant</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {isLoading && users.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    <Loader2 className="w-5 h-5 animate-spin inline mr-2 text-[#0c4228]" />
+                    Loading users...
+                  </td>
+                </tr>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-500">
+                    No users match the current filters.
+                  </td>
+                </tr>
+              ) : (
+                users.map((u) => {
+                  const isLocked = !!u.lockedUntil;
+                  const isSelf = u.username.toLowerCase() === currentUsername.toLowerCase();
+                  return (
+                    <tr key={u.id || u.username} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-4 font-mono font-bold text-slate-900">{u.username}</td>
+                      <td className="py-3 px-4 font-medium text-slate-800">{u.fullName}</td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#0c4228] border border-emerald-200 text-[11px] font-semibold">
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600">{u.department}</td>
+                      <td className="py-3 px-4 font-mono text-[11px] uppercase text-slate-600">{u.plantId}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                            isLocked
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : u.status === 'Inactive'
+                              ? 'bg-slate-100 text-slate-600'
+                              : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          {isLocked ? 'Locked' : u.status || 'Active'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(u)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+
+                          {isLocked && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStatusConfirmTarget({ user: u, nextStatus: 'Active', unlock: true })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Unlock className="w-3 h-3" />
+                              <span>Unlock</span>
+                            </button>
+                          )}
+
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStatusConfirmTarget({
+                                  user: u,
+                                  nextStatus: u.status === 'Inactive' ? 'Active' : 'Inactive',
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Power className="w-3 h-3" />
+                              <span>{u.status === 'Inactive' ? 'Activate' : 'Deactivate'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Footer */}
+        <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+          <span>
+            Showing {users.length} of {totalCount} users (Page {page} of {totalPages})
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Prev</span>
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Create / Edit User Modal */}
+      <FormModalWindow
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        onRequestCancel={() => setModalConfirm('cancel')}
+        title={editingUser ? 'Edit User Account' : 'Create User Account'}
+        badgeText={editingUser ? `Editing · ${editingUser.username}` : 'New user'}
+        badgeType={editingUser ? 'amber' : 'green'}
+        maxWidthClass="max-w-xl"
+        isSubmitting={isSubmitting}
+        primaryActionLabel={isSubmitting ? 'Saving...' : editingUser ? 'Update User' : 'Create User'}
+        onPrimaryAction={() => {
+          if (validateForm()) setModalConfirm('save');
+        }}
+      >
+        {formError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold rounded-lg">
+            {formError}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Username / Email <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={formUsername}
+              disabled={!!editingUser}
+              onChange={(e) => setFormUsername(e.target.value)}
+              placeholder="user@fccl.com.pk"
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 disabled:bg-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Full Name <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={formFullName}
+              onChange={(e) => setFormFullName(e.target.value)}
+              placeholder="Muhammad Tariq"
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Role</label>
+            <select
+              value={formRole}
+              onChange={(e) => setFormRole(e.target.value)}
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white"
+            >
+              {ROLE_OPTIONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Department</label>
+            <input
+              type="text"
+              value={formDepartment}
+              onChange={(e) => setFormDepartment(e.target.value)}
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Plant Site</label>
+            <select
+              value={formPlantId}
+              onChange={(e) => setFormPlantId(e.target.value)}
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white"
+            >
+              <option value="plant-1">Plant 1 — Hattar</option>
+              <option value="plant-2">Plant 2 — Wah</option>
+              <option value="plant-3">Plant 3 — Dera Ghazi Khan</option>
+              <option value="plant-4">Plant 4 — Nizampur</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Status</label>
+            <select
+              value={formStatus}
+              onChange={(e) => setFormStatus(e.target.value as 'Active' | 'Inactive')}
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white"
+            >
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-slate-700 mb-1">
+            {editingUser ? 'Reset Partial-Password PIN (Optional, min 6 digits)' : 'Partial-Password Numeric PIN (min 6 digits) *'}
+          </label>
+          <input
+            type="password"
+            inputMode="numeric"
+            value={formPin}
+            onChange={(e) => setFormPin(e.target.value)}
+            placeholder={editingUser ? 'Leave blank to keep existing PIN' : 'e.g. 123456'}
+            className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 font-mono"
+          />
+        </div>
+      </FormModalWindow>
+
+      {/* Modal Save / Cancel Confirmation */}
+      <ConfirmDialog
+        isOpen={modalConfirm !== null}
+        title={modalConfirm === 'cancel' ? 'Confirm Exit' : editingUser ? 'Confirm User Update' : 'Confirm User Creation'}
+        message={
+          modalConfirm === 'cancel'
+            ? 'Are you sure you want to cancel or exit?'
+            : editingUser
+            ? `Are you sure you want to update "${formUsername}"?`
+            : `Are you sure you want to create user "${formUsername}"?`
+        }
+        confirmLabel="Yes"
+        dismissLabel="Dismiss"
+        variant={modalConfirm === 'cancel' ? 'warning' : 'default'}
+        isProcessing={isSubmitting}
+        onConfirm={executeModalConfirm}
+        onDismiss={() => setModalConfirm(null)}
+      />
+
+      {/* Status / Unlock Confirmation */}
+      <ConfirmDialog
+        isOpen={statusConfirmTarget !== null}
+        title={statusConfirmTarget?.unlock ? 'Confirm Account Unlock' : 'Confirm Status Change'}
+        message={
+          statusConfirmTarget?.unlock
+            ? `Unlock account "${statusConfirmTarget.user.username}" and reset failed login attempts?`
+            : `Change status of "${statusConfirmTarget?.user.username}" to ${statusConfirmTarget?.nextStatus}?`
+        }
+        confirmLabel="Yes"
+        dismissLabel="Dismiss"
+        variant="warning"
+        onConfirm={executeStatusConfirm}
+        onDismiss={() => setStatusConfirmTarget(null)}
+      />
+    </div>
+  );
+};

@@ -9,14 +9,16 @@ namespace FCCL.Inventory.Api.Controllers;
 public class WorkOrdersController : ControllerBase
 {
     private readonly JsonDatabaseService _db;
+    private readonly INotificationService _notifications;
 
-    public WorkOrdersController(JsonDatabaseService db)
+    public WorkOrdersController(JsonDatabaseService db, INotificationService notifications)
     {
         _db = db;
+        _notifications = notifications;
     }
 
     [HttpGet]
-    public IActionResult GetWorkOrders([FromQuery] string? plantId)
+    public IActionResult GetWorkOrders([FromQuery] string? plantId, [FromQuery] int? page, [FromQuery] int? pageSize)
     {
         var orders = _db.GetCollection("workOrders");
         var result = new JsonArray();
@@ -37,7 +39,7 @@ public class WorkOrdersController : ControllerBase
             result.Add(JsonNode.Parse(wo.ToJsonString()));
         }
 
-        return Ok(result);
+        return Ok(JsonDatabaseService.Paginate(result, page, pageSize));
     }
 
     [HttpGet("{id}")]
@@ -58,9 +60,15 @@ public class WorkOrdersController : ControllerBase
     [HttpPost]
     public IActionResult CreateWorkOrder([FromBody] JsonObject workOrder)
     {
+        string? title = workOrder["title"]?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return BadRequest(new { error = "Work order title is required." });
+        }
+
         if (workOrder["id"] == null || string.IsNullOrWhiteSpace(workOrder["id"]?.ToString()))
         {
-            workOrder["id"] = $"wo-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            workOrder["id"] = _db.GenerateUniqueId("wo");
         }
 
         if (workOrder["workOrderNumber"] == null || string.IsNullOrWhiteSpace(workOrder["workOrderNumber"]?.ToString()))
@@ -74,7 +82,35 @@ public class WorkOrdersController : ControllerBase
         }
 
         var added = _db.AddItem("workOrders", workOrder);
+        string woNum = added["workOrderNumber"]?.ToString() ?? added["id"]?.ToString() ?? "";
+        _db.AppendAuditLog(
+            User?.Identity?.Name ?? "System Administrator",
+            "System Admin",
+            "Created Work Order",
+            "WorkOrder",
+            woNum,
+            $"Created work order {woNum}: \"{title}\" (Status: {added["status"]?.ToString() ?? "New"})");
+        _notifications.NotifyEvent(
+            "WORK_ORDER_CREATED",
+            $"Work Order {woNum} Created",
+            $"Work order \"{title}\" was created with status {added["status"]?.ToString() ?? "New"}.",
+            new { workOrderNumber = woNum, title, status = added["status"]?.ToString() ?? "New" });
         return CreatedAtAction(nameof(GetWorkOrder), new { id = added["id"]?.ToString() }, added);
+    }
+
+    [HttpDelete("{id}")]
+    public IActionResult DeleteWorkOrder(string id)
+    {
+        bool deleted = _db.DeleteItem("workOrders", w =>
+            string.Equals(w["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(w["workOrderNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+
+        if (!deleted)
+        {
+            return NotFound(new { error = $"Work order with id '{id}' not found." });
+        }
+
+        return NoContent();
     }
 
     [HttpPut("{id}")]
@@ -100,6 +136,21 @@ public class WorkOrdersController : ControllerBase
         var order = _db.GetItem("workOrders", w =>
             string.Equals(w["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(w["workOrderNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+
+        string woNum = order?["workOrderNumber"]?.ToString() ?? id;
+        string woStatus = order?["status"]?.ToString() ?? "Updated";
+        _db.AppendAuditLog(
+            User?.Identity?.Name ?? "System Administrator",
+            "System Admin",
+            "Updated Work Order",
+            "WorkOrder",
+            woNum,
+            $"Updated work order {woNum} (Status: {woStatus})");
+        _notifications.NotifyEvent(
+            "WORK_ORDER_UPDATED",
+            $"Work Order {woNum} {woStatus}",
+            $"Work order {woNum} was updated to status '{woStatus}'.",
+            new { workOrderNumber = woNum, status = woStatus });
 
         return Ok(order);
     }

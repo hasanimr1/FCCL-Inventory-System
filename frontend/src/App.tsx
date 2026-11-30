@@ -54,6 +54,7 @@ import { NavigationDrawer } from './components/NavigationDrawer.tsx';
 import { RackVisualizerView } from './components/RackVisualizerView.tsx';
 import { WorkOrdersView } from './components/WorkOrdersView.tsx';
 import { AuditTrailView } from './components/AuditTrailView.tsx';
+import { AdminUsersView } from './components/AdminUsersView.tsx';
 import { PhysicalAuditScannerModal } from './components/PhysicalAuditScannerModal.tsx';
 import { ShieldAlert, ArrowLeft, Server, CheckCircle2 } from 'lucide-react';
 import {
@@ -65,19 +66,27 @@ import {
   fetchVendorsFromApi,
   fetchEmployeesFromApi,
   fetchCategoriesFromApi,
+  fetchAuditLogsFromApi,
   createAssetApi,
+  updateAssetApi,
   issueAssetApi,
   updateAssetStatusApi,
   createWorkOrderApi,
+  updateWorkOrderApi,
   createStockItemApi,
+  updateStockItemApi,
   restockStockItemApi,
   issueStockItemApi,
   createVendorApi,
+  updateVendorApi,
   createEmployeeApi,
+  updateEmployeeApi,
   createCategoryApi,
+  updateCategoryApi,
   createPRApi,
   approvePRApi,
   createPOApi,
+  updatePurchaseOrderApi,
   completePOApi,
   checkBackendHealth,
   BackendStatus,
@@ -88,6 +97,7 @@ export default function App() {
   // Authentication State (Starts at Login Screen)
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [activeTab, setActiveTab] = useState<string>('overview');
+  const [visitedTabs, setVisitedTabs] = useState<string[]>(['overview']);
   // Bug 10: Navigation history stack for global back button
   const [navHistory, setNavHistory] = useState<string[]>([]);
   const [selectedPlant, setSelectedPlant] = useState<PlantId | 'all'>('all');
@@ -99,7 +109,9 @@ export default function App() {
 
   // Helper: navigate to a tab while pushing history (supports Back button)
   const navigateTo = (tab: string) => {
+    if (tab === activeTab) return;
     setNavHistory((prev) => (prev[prev.length - 1] === activeTab ? prev : [...prev, activeTab]));
+    setVisitedTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
     setActiveTab(tab);
   };
 
@@ -108,6 +120,7 @@ export default function App() {
     setNavHistory((prev) => {
       if (prev.length === 0) return prev;
       const previous = prev[prev.length - 1];
+      setVisitedTabs((v) => (v.includes(previous) ? v : [...v, previous]));
       setActiveTab(previous);
       return prev.slice(0, -1);
     });
@@ -145,43 +158,81 @@ export default function App() {
 
   const [isGlobalCategoryModalOpen, setIsGlobalCategoryModalOpen] = useState(false);
   const [isGlobalEmployeeModalOpen, setIsGlobalEmployeeModalOpen] = useState(false);
+  const [toastBanner, setToastBanner] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
 
-  const handleSaveCategory = (newCat: ItemCategory) => {
-    createCategoryApi(newCat);
-    setItemCategories((prev) => {
-      const existing = prev.find((c) => c.code === newCat.code);
-      if (existing) {
-        return prev.map((c) => (c.code === newCat.code ? newCat : c));
-      }
-      return [...prev, newCat];
-    });
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Saved Item Category',
-      'Asset',
-      newCat.code,
-      `Registered category "${newCat.name}" (${newCat.code}).`
-    );
+  const showToast = (text: string, type: 'error' | 'info' = 'info') => {
+    setToastBanner({ type, text });
+    setTimeout(() => {
+      setToastBanner((prev) => (prev?.text === text ? null : prev));
+    }, 4000);
   };
 
-  const handleSaveEmployee = (empData: Omit<Employee, 'id' | 'assignedAssetTags'>) => {
-    createEmployeeApi(empData).then((created) => {
-      if (created && created.id) {
-        setEmployees((prev) => [...prev.filter((e) => e.id !== created.id), created]);
-      }
-    });
+  const handleSaveCategory = async (newCat: ItemCategory, originalCode?: string) => {
+    if (originalCode) {
+      await updateCategoryApi(originalCode, newCat);
+      setItemCategories((prev) =>
+        prev.map((c) => (c.code === originalCode ? newCat : c))
+      );
+      appendAuditLog(
+        currentUser?.username || 'admin@fccl.com.pk',
+        currentRole,
+        'Updated Item Category',
+        'Category',
+        newCat.code,
+        `Updated category "${newCat.name}" (${newCat.code}): ${newCat.description}`
+      );
+    } else {
+      await createCategoryApi(newCat);
+      setItemCategories((prev) => {
+        const existing = prev.find((c) => c.code === newCat.code);
+        if (existing) {
+          return prev.map((c) => (c.code === newCat.code ? newCat : c));
+        }
+        return [...prev, newCat];
+      });
+      appendAuditLog(
+        currentUser?.username || 'admin@fccl.com.pk',
+        currentRole,
+        'Created Item Category',
+        'Category',
+        newCat.code,
+        `Registered category "${newCat.name}" (${newCat.code}).`
+      );
+    }
+  };
+
+  const handleSaveEmployee = async (
+    empData: Omit<Employee, 'id' | 'assignedAssetTags'>,
+    editingId?: string
+  ) => {
+    if (editingId) {
+      const updated = await updateEmployeeApi(editingId, empData);
+      setEmployees((prev) =>
+        prev.map((e) => (e.id === editingId ? { ...e, ...empData, ...(updated || {}) } : e))
+      );
+      appendAuditLog(
+        currentUser?.username || 'admin@fccl.com.pk',
+        currentRole,
+        'Updated Employee Record',
+        'Employee',
+        empData.employeeNumber,
+        `Updated employee ${empData.name} (${empData.employeeNumber}), Dept: ${empData.department}.`
+      );
+      return;
+    }
+
+    const created = await createEmployeeApi(empData);
     const newEmp: Employee = {
       ...empData,
-      id: `emp-${Date.now()}`,
-      assignedAssetTags: [],
+      id: created?.id || `emp-${Date.now()}`,
+      assignedAssetTags: created?.assignedAssetTags || [],
     };
-    setEmployees((prev) => [...prev, newEmp]);
+    setEmployees((prev) => [...prev.filter((e) => e.id !== newEmp.id), newEmp]);
     appendAuditLog(
       currentUser?.username || 'admin@fccl.com.pk',
       currentRole,
       'Registered Employee Record',
-      'Assignment',
+      'Employee',
       newEmp.employeeNumber,
       `Added employee record ${newEmp.name} (${newEmp.employeeNumber}), ${newEmp.designation}.`
     );
@@ -203,7 +254,7 @@ export default function App() {
       setBackendStatus(status);
 
       if (status.connected) {
-        const [apiAssets, apiWorkOrders, apiPRs, apiPOs, apiSpares, apiVendors, apiEmployees, apiCategories] = await Promise.all([
+        const [apiAssets, apiWorkOrders, apiPRs, apiPOs, apiSpares, apiVendors, apiEmployees, apiCategories, apiAuditLogs] = await Promise.all([
           fetchAssetsFromApi(),
           fetchWorkOrdersFromApi(),
           fetchPurchaseRequestsFromApi(),
@@ -212,6 +263,7 @@ export default function App() {
           fetchVendorsFromApi(),
           fetchEmployeesFromApi(),
           fetchCategoriesFromApi(),
+          fetchAuditLogsFromApi(),
         ]);
 
         if (apiAssets && apiAssets.length > 0) setAssets(apiAssets);
@@ -222,6 +274,7 @@ export default function App() {
         if (apiVendors && apiVendors.length > 0) setVendors(apiVendors);
         if (apiEmployees && apiEmployees.length > 0) setEmployees(apiEmployees);
         if (apiCategories && apiCategories.length > 0) setItemCategories(apiCategories);
+        if (apiAuditLogs && apiAuditLogs.length > 0) setAuditLogs(apiAuditLogs);
       }
     }
 
@@ -283,7 +336,7 @@ export default function App() {
     actor: string,
     actorRole: string,
     action: string,
-    entityType: 'Asset' | 'Assignment' | 'StockItem' | 'Rack' | 'Vendor' | 'WorkOrder' | 'PurchaseRequest' | 'PurchaseOrder',
+    entityType: AuditLog['entityType'],
     entityId: string,
     changesSummary: string
   ) => {
@@ -331,7 +384,7 @@ export default function App() {
   const handleApprovePR = (prId: string, decision: 'Approved' | 'Rejected', comments?: string) => {
     const auth = authorizeAction(currentRole, 'APPROVE_PURCHASE_REQUEST');
     if (!auth.authorized) {
-      alert(`Access Denied: ${auth.message}`);
+      showToast(`Access Denied: ${auth.message}`, 'error');
       return;
     }
 
@@ -384,17 +437,42 @@ export default function App() {
     );
   };
 
-  const handleCompletePO = (poId: string) => {
+  const handleCompletePO = (poId: string, skipAutoInduct = false) => {
     const auth = authorizeAction(currentRole, 'COMPLETE_PURCHASE_ORDER');
     if (!auth.authorized) {
-      alert(`Access Denied: ${auth.message}`);
+      showToast(`Access Denied: ${auth.message}`, 'error');
       return;
     }
 
     const targetPO = purchaseOrders.find((p) => p.id === poId);
     if (!targetPO) return;
 
-    completePOApi(poId);
+    completePOApi(poId, skipAutoInduct);
+
+    if (skipAutoInduct) {
+      setPurchaseOrders((prev) =>
+        prev.map((po) =>
+          po.id === poId
+            ? {
+              ...po,
+              orderStatus: 'Completed',
+              completedAt: new Date().toISOString(),
+              completedBy: currentUser?.fullName || 'Store Officer',
+            }
+            : po
+        )
+      );
+
+      appendAuditLog(
+        currentUser?.username || 'admin@fccl.com.pk',
+        currentRole,
+        'Purchase Order Completed & Devices Inducted',
+        'PurchaseOrder',
+        targetPO.orderNo,
+        `PO ${targetPO.orderNo} completed after manual device serial number registration.`
+      );
+      return;
+    }
 
     // Execute automatic hardware inventory creation
     const result = completePurchaseOrder(
@@ -598,13 +676,13 @@ export default function App() {
     );
   };
 
-  // Add new stock item
-  const handleAddNewStockItem = (newItem: Omit<StockItem, 'id' | 'status' | 'lastRestocked'>) => {
-    createStockItemApi(newItem);
+  // Add or Update stock item
+  const handleAddNewStockItem = async (newItem: Omit<StockItem, 'id' | 'status' | 'lastRestocked'>) => {
+    const created = await createStockItemApi(newItem);
     const status = calculateStockHealth(newItem.currentStock, newItem.minThreshold, newItem.reorderPoint);
     const fullItem: StockItem = {
       ...newItem,
-      id: `stk-${Date.now()}`,
+      id: created?.id || `stk-${Date.now()}`,
       status,
       lastRestocked: new Date().toISOString().split('T')[0],
     };
@@ -620,13 +698,34 @@ export default function App() {
     );
   };
 
-  // Register Asset
-  const handleAddAsset = (newAssetData: Omit<Asset, 'id' | 'liveStatus'>) => {
-    createAssetApi(newAssetData);
+  const handleUpdateStockItem = async (id: string, updatedFields: Partial<StockItem>) => {
+    const updated = await updateStockItemApi(id, updatedFields);
+    setStockItems((prev) =>
+      prev.map((s) => {
+        if (s.id !== id) return s;
+        const merged = { ...s, ...updatedFields, ...(updated || {}) };
+        merged.status = calculateStockHealth(merged.currentStock, merged.minThreshold, merged.reorderPoint);
+        return merged;
+      })
+    );
+    const target = stockItems.find((s) => s.id === id);
+    appendAuditLog(
+      currentUser?.username || 'store@fccl.com.pk',
+      currentRole,
+      'Updated Spare Part',
+      'StockItem',
+      target?.sku || id,
+      `Updated spare part ${updatedFields.name || target?.name || id}.`
+    );
+  };
+
+  // Register or Update Asset
+  const handleAddAsset = async (newAssetData: Omit<Asset, 'id' | 'liveStatus'>) => {
+    const created = await createAssetApi(newAssetData);
     const nextNum = assets.length + 1;
     const newAsset: Asset = {
       ...newAssetData,
-      id: `ast-${Date.now()}`,
+      id: created?.id || `ast-${Date.now()}`,
       deviceNumber: newAssetData.deviceNumber || nextNum,
       liveStatus: newAssetData.monitoringEnabled ? 'Online' : 'Unknown',
       lastHeartbeatUtc: newAssetData.monitoringEnabled ? new Date().toISOString() : undefined,
@@ -638,8 +737,24 @@ export default function App() {
       currentRole,
       'Device Created',
       'Asset',
-      newAsset.serialNumber,
+      newAsset.assetTag || newAsset.serialNumber,
       `Registered Device #${newAsset.deviceNumber} (${newAsset.model}) at ${newAsset.locationRoom}. Serial: ${newAsset.serialNumber}.`
+    );
+  };
+
+  const handleUpdateAsset = async (assetId: string, updatedFields: Partial<Asset>) => {
+    const updated = await updateAssetApi(assetId, updatedFields);
+    const target = assets.find((a) => a.id === assetId);
+    setAssets((prev) =>
+      prev.map((a) => (a.id === assetId ? { ...a, ...updatedFields, ...(updated || {}) } : a))
+    );
+    appendAuditLog(
+      currentUser?.username || 'admin@fccl.com.pk',
+      currentRole,
+      'Updated Asset',
+      'Asset',
+      target?.assetTag || assetId,
+      `Updated device ${target?.assetTag || assetId} (${updatedFields.model || target?.model || ''}).`
     );
   };
 
@@ -663,12 +778,28 @@ export default function App() {
     );
   };
 
-  // Add Vendor
-  const handleAddVendor = (vendorData: Omit<Vendor, 'id'>) => {
-    createVendorApi(vendorData);
+  // Add or Update Vendor
+  const handleAddVendor = async (vendorData: Omit<Vendor, 'id'>, editingId?: string) => {
+    if (editingId) {
+      const updated = await updateVendorApi(editingId, vendorData);
+      setVendors((prev) =>
+        prev.map((v) => (v.id === editingId ? { ...v, ...vendorData, ...(updated || {}) } : v))
+      );
+      appendAuditLog(
+        currentUser?.username || 'admin@fccl.com.pk',
+        currentRole,
+        'Updated Vendor',
+        'Vendor',
+        vendorData.code,
+        `Updated supplier ${vendorData.name} (${vendorData.code}).`
+      );
+      return;
+    }
+
+    const created = await createVendorApi(vendorData);
     const newVendor: Vendor = {
       ...vendorData,
-      id: `ven-${Date.now()}`,
+      id: created?.id || `ven-${Date.now()}`,
     };
     setVendors((prev) => [...prev, newVendor]);
     appendAuditLog(
@@ -681,15 +812,36 @@ export default function App() {
     );
   };
 
-  // Add Work Order
-  const handleAddWorkOrder = (orderData: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'>) => {
-    createWorkOrderApi(orderData);
-    const num = `WO-HTR-2026-${Math.floor(Math.random() * 890 + 100)}`;
+  // Add or Update Work Order
+  const handleAddWorkOrder = async (
+    orderData: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'> & { code?: string }
+  ) => {
+    if (orderData.code) {
+      const existing = workOrders.find((w) => w.workOrderNumber === orderData.code || w.id === orderData.code);
+      if (existing) {
+        const updated = await updateWorkOrderApi(existing.id, orderData);
+        setWorkOrders((prev) =>
+          prev.map((w) => (w.id === existing.id ? { ...w, ...orderData, ...(updated || {}) } : w))
+        );
+        appendAuditLog(
+          currentUser?.username || 'admin@fccl.com.pk',
+          currentRole,
+          'Updated Work Order',
+          'WorkOrder',
+          existing.workOrderNumber,
+          `Updated work order ${existing.workOrderNumber}: "${orderData.title}" (Status: ${orderData.status || existing.status}).`
+        );
+        return;
+      }
+    }
+
+    const created = await createWorkOrderApi(orderData);
+    const num = created?.workOrderNumber || `WO-HTR-2026-${Math.floor(Math.random() * 890 + 100)}`;
     const newOrder: WorkOrder = {
       ...orderData,
-      id: `wo-${Date.now()}`,
+      id: created?.id || `wo-${Date.now()}`,
       workOrderNumber: num,
-      createdAt: new Date().toISOString(),
+      createdAt: created?.createdAt || new Date().toISOString(),
     };
 
     setWorkOrders((prev) => [newOrder, ...prev]);
@@ -700,6 +852,21 @@ export default function App() {
       'WorkOrder',
       newOrder.workOrderNumber,
       `Created work order for ${newOrder.assetTag}: "${newOrder.title}".`
+    );
+  };
+
+  const handleUpdatePendingPO = async (updatedPO: PurchaseOrder) => {
+    const saved = await updatePurchaseOrderApi(updatedPO.id, updatedPO);
+    setPurchaseOrders((prev) =>
+      prev.map((po) => (po.id === updatedPO.id ? { ...po, ...updatedPO, ...(saved || {}) } : po))
+    );
+    appendAuditLog(
+      currentUser?.username || 'admin@fccl.com.pk',
+      currentRole,
+      'Updated Purchase Order',
+      'PurchaseOrder',
+      updatedPO.orderNo,
+      `Updated pending Purchase Order ${updatedPO.orderNo} (Total: PKR ${updatedPO.totalPKR.toLocaleString()}).`
     );
   };
 
@@ -897,184 +1064,222 @@ export default function App() {
           </div>
         ) : (
           <>
-            {activeTab === 'overview' && (
-              <DashboardOverview
-                plants={plants}
-                assets={assets}
-                stockItems={stockItems}
-                workOrders={workOrders}
-                changeEvents={changeEvents}
-                purchaseRequests={purchaseRequests}
-                currentRole={currentRole}
-                selectedPlant={selectedPlant}
-                onPlantChange={setSelectedPlant}
-                onNavigate={navigateTo}
-                onOpenAuditScanner={() => setIsAuditScannerOpen(true)}
-                onOpenNewAssetModal={() => navigateTo('assets')}
-                onApprovePR={handleApprovePR}
-              />
+            {visitedTabs.includes('overview') && (
+              <div className={activeTab === 'overview' ? '' : 'hidden'}>
+                <DashboardOverview
+                  plants={plants}
+                  assets={assets}
+                  stockItems={stockItems}
+                  workOrders={workOrders}
+                  changeEvents={changeEvents}
+                  purchaseRequests={purchaseRequests}
+                  currentRole={currentRole}
+                  selectedPlant={selectedPlant}
+                  onPlantChange={setSelectedPlant}
+                  onNavigate={navigateTo}
+                  onOpenAuditScanner={() => setIsAuditScannerOpen(true)}
+                  onOpenNewAssetModal={() => navigateTo('assets')}
+                  onApprovePR={handleApprovePR}
+                />
+              </div>
             )}
 
-            {activeTab === 'procurement' && (
-              <PurchaseOrdersView
-                purchaseRequests={purchaseRequests}
-                purchaseOrders={purchaseOrders}
-                vendors={vendors}
-                assets={assets}
-                selectedPlant={selectedPlant}
-                currentRole={currentRole}
-                currentUserName={currentUser.fullName}
-                onAddPR={handleAddPR}
-                onApprovePR={handleApprovePR}
-                onAddPO={handleAddPO}
-                onCompletePO={handleCompletePO}
-                itemCategories={itemCategories}
-                onRegisterAsset={handleAddAsset}
-                initialSelectedPOId={pendingPOToView}
-                onClearInitialPO={() => setPendingPOToView(undefined)}
-                onNavigateToAssets={() => navigateTo('assets')}
-                onNavigateToVendor={(vId) => {
-                  setSelectedVendorForDetail(vId);
-                  navigateTo('suppliers');
-                }}
-              />
+            {visitedTabs.includes('procurement') && (
+              <div className={activeTab === 'procurement' ? '' : 'hidden'}>
+                <PurchaseOrdersView
+                  purchaseRequests={purchaseRequests}
+                  purchaseOrders={purchaseOrders}
+                  vendors={vendors}
+                  assets={assets}
+                  auditLogs={auditLogs}
+                  selectedPlant={selectedPlant}
+                  currentRole={currentRole}
+                  currentUserName={currentUser.fullName}
+                  onAddPR={handleAddPR}
+                  onApprovePR={handleApprovePR}
+                  onAddPO={handleAddPO}
+                  onUpdatePendingPO={handleUpdatePendingPO}
+                  onCompletePO={handleCompletePO}
+                  itemCategories={itemCategories}
+                  onRegisterAsset={handleAddAsset}
+                  onUpdateAsset={handleUpdateAsset}
+                  initialSelectedPOId={pendingPOToView}
+                  onClearInitialPO={() => setPendingPOToView(undefined)}
+                  onNavigateToAssets={() => navigateTo('assets')}
+                  onNavigateToVendor={(vId) => {
+                    setSelectedVendorForDetail(vId);
+                    navigateTo('suppliers');
+                  }}
+                />
+              </div>
             )}
 
-            {activeTab === 'assets' && (
-              <AssetInventoryView
-                assets={assets}
-                plants={plants}
-                racks={racks}
-                vendors={vendors}
-                employees={employees}
-                completedPOs={purchaseOrders}
-                itemCategories={itemCategories}
-                selectedPlant={selectedPlant}
-                onAddAsset={handleAddAsset}
-                onUpdateAssetStatus={handleUpdateAssetStatus}
-                onAssignAsset={async (assetId, empId) => {
-                  const targetEmp = employees.find((e) => e.id === empId);
-                  const targetAsset = assets.find((a) => a.id === assetId);
-                  await issueAssetApi(assetId, empId);
+            {visitedTabs.includes('assets') && (
+              <div className={activeTab === 'assets' ? '' : 'hidden'}>
+                <AssetInventoryView
+                  assets={assets}
+                  plants={plants}
+                  racks={racks}
+                  vendors={vendors}
+                  employees={employees}
+                  completedPOs={purchaseOrders}
+                  itemCategories={itemCategories}
+                  auditLogs={auditLogs}
+                  selectedPlant={selectedPlant}
+                  onAddAsset={handleAddAsset}
+                  onUpdateAsset={handleUpdateAsset}
+                  onUpdateAssetStatus={handleUpdateAssetStatus}
+                  onAssignAsset={async (assetId, empId) => {
+                    const targetEmp = employees.find((e) => e.id === empId);
+                    const targetAsset = assets.find((a) => a.id === assetId);
+                    await issueAssetApi(assetId, empId);
 
-                  setAssets((prev) =>
-                    prev.map((a) =>
-                      a.id === assetId
-                        ? {
-                          ...a,
-                          assignedEmployeeId: empId,
-                          assignedTo: targetEmp?.name || a.assignedTo,
-                          department: targetEmp?.department || a.department,
-                          status: 'In Use',
-                          custodyStatus: 'Assigned',
-                        }
-                        : a
-                    )
-                  );
-
-                  if (targetEmp && targetAsset) {
-                    setEmployees((prev) =>
-                      prev.map((e) =>
-                        e.id === empId
+                    setAssets((prev) =>
+                      prev.map((a) =>
+                        a.id === assetId
                           ? {
-                            ...e,
-                            assignedAssetTags: Array.from(new Set([...(e.assignedAssetTags || []), targetAsset.assetTag])),
+                            ...a,
+                            assignedEmployeeId: empId,
+                            assignedTo: targetEmp?.name || a.assignedTo,
+                            department: targetEmp?.department || a.department,
+                            status: 'In Use',
+                            custodyStatus: 'Assigned',
                           }
-                          : e
+                          : a
                       )
                     );
-                  }
 
-                  appendAuditLog(
-                    currentUser?.username || 'admin@fccl.com.pk',
-                    currentRole,
-                    'Issued Device',
-                    'Asset',
-                    targetAsset?.assetTag || assetId,
-                    `Device issued to ${targetEmp?.name || empId} (${targetEmp?.department || 'Operations'}).`
-                  );
-                }}
-                onSaveCategory={handleSaveCategory}
-                onSaveEmployee={handleSaveEmployee}
-                onSimulateHeartbeat={handleSimulateHeartbeat}
-                onSimulateDisconnect={handleSimulateDisconnect}
-                onSimulateHardwareChange={handleSimulateHardwareChange}
-              />
+                    if (targetEmp && targetAsset) {
+                      setEmployees((prev) =>
+                        prev.map((e) =>
+                          e.id === empId
+                            ? {
+                              ...e,
+                              assignedAssetTags: Array.from(new Set([...(e.assignedAssetTags || []), targetAsset.assetTag])),
+                            }
+                            : e
+                        )
+                      );
+                    }
+
+                    appendAuditLog(
+                      currentUser?.username || 'admin@fccl.com.pk',
+                      currentRole,
+                      'Issued Device',
+                      'Asset',
+                      targetAsset?.assetTag || assetId,
+                      `Device issued to ${targetEmp?.name || empId} (${targetEmp?.department || 'Operations'}).`
+                    );
+                  }}
+                  onSaveCategory={handleSaveCategory}
+                  onSaveEmployee={handleSaveEmployee}
+                  onSimulateHeartbeat={handleSimulateHeartbeat}
+                  onSimulateDisconnect={handleSimulateDisconnect}
+                  onSimulateHardwareChange={handleSimulateHardwareChange}
+                />
+              </div>
             )}
 
-            {activeTab === 'stock' && (
-              <StockAndSparesView
-                stockItems={stockItems}
-                vendors={vendors}
-                plants={plants}
-                assets={assets}
-                completedPOs={purchaseOrders}
-                itemCategories={itemCategories}
-                selectedPlant={selectedPlant}
-                currentRole={currentRole}
-                currentUserName={currentUser.fullName}
-                onAddPR={handleAddPR}
-                onIssueSpare={handleIssueSpare}
-                onRestockItem={handleRestockItem}
-                onAddNewStockItem={handleAddNewStockItem}
-                onSaveCategory={handleSaveCategory}
-                onNavigateToVendor={(vId) => {
-                  setSelectedVendorForDetail(vId);
-                  navigateTo('suppliers');
-                }}
-              />
+            {visitedTabs.includes('stock') && (
+              <div className={activeTab === 'stock' ? '' : 'hidden'}>
+                <StockAndSparesView
+                  stockItems={stockItems}
+                  vendors={vendors}
+                  plants={plants}
+                  assets={assets}
+                  completedPOs={purchaseOrders}
+                  itemCategories={itemCategories}
+                  auditLogs={auditLogs}
+                  selectedPlant={selectedPlant}
+                  currentRole={currentRole}
+                  currentUserName={currentUser.fullName}
+                  onAddPR={handleAddPR}
+                  onUpdatePendingPO={handleUpdatePendingPO}
+                  onIssueSpare={handleIssueSpare}
+                  onRestockItem={handleRestockItem}
+                  onAddNewStockItem={handleAddNewStockItem}
+                  onUpdateStockItem={handleUpdateStockItem}
+                  onSaveCategory={handleSaveCategory}
+                  onNavigateToVendor={(vId) => {
+                    setSelectedVendorForDetail(vId);
+                    navigateTo('suppliers');
+                  }}
+                />
+              </div>
             )}
 
-            {activeTab === 'suppliers' && (
-              <SupplierTrackingView
-                vendors={vendors}
-                assets={assets}
-                stockItems={stockItems}
-                purchaseOrders={purchaseOrders}
-                selectedVendorId={selectedVendorForDetail}
-                onSelectVendor={setSelectedVendorForDetail}
-                onAddVendor={handleAddVendor}
-                currentRole={currentRole}
-                currentUserName={currentUser.fullName}
-                onAddPR={handleAddPR}
-                onNavigateToAsset={() => navigateTo('assets')}
-                onNavigateToProcurement={(vendorId, poId) => {
-                  if (vendorId) setSelectedVendorForDetail(vendorId);
-                  if (poId) setPendingPOToView(poId);
-                  navigateTo('procurement');
-                }}
-              />
+            {visitedTabs.includes('suppliers') && (
+              <div className={activeTab === 'suppliers' ? '' : 'hidden'}>
+                <SupplierTrackingView
+                  vendors={vendors}
+                  assets={assets}
+                  stockItems={stockItems}
+                  purchaseOrders={purchaseOrders}
+                  auditLogs={auditLogs}
+                  selectedVendorId={selectedVendorForDetail}
+                  onSelectVendor={setSelectedVendorForDetail}
+                  onAddVendor={handleAddVendor}
+                  currentRole={currentRole}
+                  currentUserName={currentUser.fullName}
+                  onAddPR={handleAddPR}
+                  onUpdatePendingPO={handleUpdatePendingPO}
+                  onNavigateToAsset={() => navigateTo('assets')}
+                  onNavigateToProcurement={(vendorId, poId) => {
+                    if (vendorId) setSelectedVendorForDetail(vendorId);
+                    if (poId) setPendingPOToView(poId);
+                    navigateTo('procurement');
+                  }}
+                />
+              </div>
             )}
 
-            {activeTab === 'racks' && (
-              <RackVisualizerView
-                racks={racks}
-                assets={assets}
-                plants={plants}
-                selectedPlant={selectedPlant}
-                onInspectAsset={() => setActiveTab('assets')}
-              />
+            {visitedTabs.includes('racks') && (
+              <div className={activeTab === 'racks' ? '' : 'hidden'}>
+                <RackVisualizerView
+                  racks={racks}
+                  assets={assets}
+                  plants={plants}
+                  selectedPlant={selectedPlant}
+                  onInspectAsset={() => navigateTo('assets')}
+                />
+              </div>
             )}
 
-            {activeTab === 'workorders' && (
-              <WorkOrdersView
-                workOrders={workOrders}
-                assets={assets}
-                plants={plants}
-                itemCategories={itemCategories}
-                selectedPlant={selectedPlant}
-                onAddWorkOrder={handleAddWorkOrder}
-                onSaveCategory={handleSaveCategory}
-                onUpdateStatus={handleUpdateWorkOrderStatus}
-              />
+            {visitedTabs.includes('workorders') && (
+              <div className={activeTab === 'workorders' ? '' : 'hidden'}>
+                <WorkOrdersView
+                  workOrders={workOrders}
+                  assets={assets}
+                  plants={plants}
+                  itemCategories={itemCategories}
+                  employees={employees}
+                  vendors={vendors}
+                  auditLogs={auditLogs}
+                  selectedPlant={selectedPlant}
+                  onAddWorkOrder={handleAddWorkOrder}
+                  onSaveCategory={handleSaveCategory}
+                  onUpdateStatus={handleUpdateWorkOrderStatus}
+                />
+              </div>
             )}
 
-            {activeTab === 'audit' && (
-              <AuditTrailView
-                auditLogs={auditLogs}
-                onSimulateTamper={handleSimulateTamper}
-                onRestoreChain={handleRestoreChain}
-              />
+            {visitedTabs.includes('audit') && (
+              <div className={activeTab === 'audit' ? '' : 'hidden'}>
+                <AuditTrailView
+                  auditLogs={auditLogs}
+                  onSimulateTamper={handleSimulateTamper}
+                  onRestoreChain={handleRestoreChain}
+                />
+              </div>
+            )}
+
+            {visitedTabs.includes('users') && (
+              <div className={activeTab === 'users' ? '' : 'hidden'}>
+                <AdminUsersView
+                  currentRole={currentRole}
+                  currentUsername={currentUser.username}
+                />
+              </div>
             )}
           </>
         )}
@@ -1098,6 +1303,7 @@ export default function App() {
         onClose={() => setIsGlobalCategoryModalOpen(false)}
         existingCategories={itemCategories}
         onSaveCategory={handleSaveCategory}
+        auditLogs={auditLogs}
       />
 
       {/* Global Form F-07: Add Employee Modal */}
@@ -1106,7 +1312,28 @@ export default function App() {
         onClose={() => setIsGlobalEmployeeModalOpen(false)}
         existingEmployees={employees}
         onSaveEmployee={handleSaveEmployee}
+        auditLogs={auditLogs}
       />
+
+      {/* Non-blocking Toast Banner */}
+      {toastBanner && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-[110] px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-150 ${toastBanner.type === 'error'
+            ? 'bg-red-50 border-red-300 text-red-900'
+            : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+            }`}
+        >
+          <span>{toastBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setToastBanner(null)}
+            className="text-slate-500 hover:text-slate-800 font-bold ml-2 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Clean quiet footer */}
       <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">

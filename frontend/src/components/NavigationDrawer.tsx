@@ -124,6 +124,12 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
       subtitle: 'Verified history & change records',
       icon: FileText,
     },
+    {
+      id: 'users',
+      name: 'User Management',
+      subtitle: 'Accounts, roles, PIN resets & notifications',
+      icon: Shield,
+    },
   ];
 
   return (

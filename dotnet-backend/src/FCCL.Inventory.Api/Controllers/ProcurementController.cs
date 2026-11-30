@@ -9,25 +9,33 @@ namespace FCCL.Inventory.Api.Controllers;
 public class ProcurementController : ControllerBase
 {
     private readonly JsonDatabaseService _db;
+    private readonly INotificationService _notifications;
 
-    public ProcurementController(JsonDatabaseService db)
+    public ProcurementController(JsonDatabaseService db, INotificationService notifications)
     {
         _db = db;
+        _notifications = notifications;
     }
 
     [HttpGet("prs")]
-    public IActionResult GetPurchaseRequests()
+    public IActionResult GetPurchaseRequests([FromQuery] int? page, [FromQuery] int? pageSize)
     {
         var prs = _db.GetCollection("purchaseRequests");
-        return Ok(prs);
+        return Ok(JsonDatabaseService.Paginate(prs, page, pageSize));
     }
 
     [HttpPost("prs")]
     public IActionResult CreatePurchaseRequest([FromBody] JsonObject pr)
     {
+        string? title = pr["title"]?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return BadRequest(new { error = "Purchase Request title is required." });
+        }
+
         if (pr["id"] == null || string.IsNullOrWhiteSpace(pr["id"]?.ToString()))
         {
-            pr["id"] = $"pr-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            pr["id"] = _db.GenerateUniqueId("pr");
         }
 
         if (pr["prNumber"] == null || string.IsNullOrWhiteSpace(pr["prNumber"]?.ToString()))
@@ -47,6 +55,21 @@ public class ProcurementController : ControllerBase
 
         var added = _db.AddItem("purchaseRequests", pr);
         return StatusCode(StatusCodes.Status201Created, added);
+    }
+
+    [HttpDelete("prs/{id}")]
+    public IActionResult DeletePurchaseRequest(string id)
+    {
+        bool deleted = _db.DeleteItem("purchaseRequests", p =>
+            string.Equals(p["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p["prNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+
+        if (!deleted)
+        {
+            return NotFound(new { error = $"Purchase Request '{id}' not found." });
+        }
+
+        return NoContent();
     }
 
     [HttpPost("prs/{id}/approve")]
@@ -84,10 +107,10 @@ public class ProcurementController : ControllerBase
     }
 
     [HttpGet("pos")]
-    public IActionResult GetPurchaseOrders()
+    public IActionResult GetPurchaseOrders([FromQuery] int? page, [FromQuery] int? pageSize)
     {
         var pos = _db.GetCollection("purchaseOrders");
-        return Ok(pos);
+        return Ok(JsonDatabaseService.Paginate(pos, page, pageSize));
     }
 
     [HttpPost("pos")]
@@ -109,14 +132,36 @@ public class ProcurementController : ControllerBase
             return NotFound(new { error = $"Purchase Request '{prId}' not found." });
         }
 
+        string prStatus = pr["status"]?.ToString() ?? "";
+        if (!string.Equals(prStatus, "Approved", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { error = $"Cannot generate Purchase Order. Purchase Request '{prId}' status is '{prStatus}', must be 'Approved'." });
+        }
+
+        // Prevent duplicate PO for same PR
+        var existingPo = _db.GetItem("purchaseOrders", p =>
+            string.Equals(p["prId"]?.ToString(), pr["id"]?.ToString(), StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p["prNumber"]?.ToString(), pr["prNumber"]?.ToString(), StringComparison.OrdinalIgnoreCase));
+
+        if (existingPo != null)
+        {
+            return Conflict(new { error = $"A Purchase Order '{existingPo["orderNo"]}' has already been generated for this Purchase Request." });
+        }
+
         // Find Vendor
         string targetVendorId = vendorId ?? pr["targetVendorId"]?.ToString() ?? "ven-1";
         var vendor = _db.GetItem("vendors", v => string.Equals(v["id"]?.ToString(), targetVendorId, StringComparison.OrdinalIgnoreCase));
 
         string orderNo = $"PO-{DateTime.UtcNow.Year}-{new Random().Next(100, 999)}";
+        decimal totalPkr = 100000;
+        if (pr["totalEstimatedCostPKR"] != null && JsonDatabaseService.TryGetDecimal(pr["totalEstimatedCostPKR"], out decimal parsedCost))
+        {
+            totalPkr = parsedCost;
+        }
+
         var po = new JsonObject
         {
-            ["id"] = $"po-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}",
+            ["id"] = _db.GenerateUniqueId("po"),
             ["orderNo"] = orderNo,
             ["prId"] = pr["id"]?.ToString(),
             ["prNumber"] = pr["prNumber"]?.ToString(),
@@ -125,25 +170,93 @@ public class ProcurementController : ControllerBase
             ["issuedBy"] = "Administrator",
             ["issuedAt"] = DateTime.UtcNow.ToString("o"),
             ["status"] = "Issued",
-            ["totalPKR"] = pr["totalEstimatedCostPKR"]?.GetValue<decimal>() ?? 100000,
+            ["orderStatus"] = "Issued",
+            ["totalPKR"] = totalPkr,
             ["items"] = pr["items"] != null ? JsonNode.Parse(pr["items"]!.ToJsonString()) : new JsonArray()
         };
 
-        var addedPo = _db.AddItem("purchaseOrders", po);
+        var (addedPo, updatedPR) = _db.ExecuteTransaction(ctx =>
+        {
+            var createdPo = ctx.AddItem("purchaseOrders", po);
+            ctx.UpdateItem("purchaseRequests",
+                p => string.Equals(p["id"]?.ToString(), pr["id"]?.ToString(), StringComparison.OrdinalIgnoreCase),
+                p => p["status"] = "PO Issued");
+            ctx.AppendAuditLog(
+                User?.Identity?.Name ?? "Administrator",
+                "System Admin",
+                "Generated Purchase Order",
+                "PurchaseOrder",
+                orderNo,
+                $"Generated PO {orderNo} for PR {pr["prNumber"]?.ToString() ?? prId} (Total PKR: {totalPkr:N0})");
 
-        // Update PR status
-        _db.UpdateItem("purchaseRequests",
-            p => string.Equals(p["id"]?.ToString(), pr["id"]?.ToString(), StringComparison.OrdinalIgnoreCase),
-            p => p["status"] = "PO Issued");
+            var refreshedPr = ctx.GetCollection("purchaseRequests")
+                .OfType<JsonObject>()
+                .FirstOrDefault(p => string.Equals(p["id"]?.ToString(), pr["id"]?.ToString(), StringComparison.OrdinalIgnoreCase));
+            return (createdPo, refreshedPr != null ? (JsonObject)JsonNode.Parse(refreshedPr.ToJsonString())! : null);
+        });
 
-        var updatedPR = _db.GetItem("purchaseRequests", p =>
-            string.Equals(p["id"]?.ToString(), pr["id"]?.ToString(), StringComparison.OrdinalIgnoreCase));
+        _notifications.NotifyEvent(
+            "PO_GENERATED",
+            $"Purchase Order {orderNo} Issued",
+            $"PO {orderNo} was issued to {po["vendorName"]} for PKR {totalPkr:N0}.",
+            new { orderNo, prId, totalPkr });
 
         return StatusCode(StatusCodes.Status201Created, new
         {
             purchaseOrder = addedPo,
             updatedPR
         });
+    }
+
+    [HttpPut("pos/{id}")]
+    public IActionResult UpdatePurchaseOrder(string id, [FromBody] JsonObject updatedFields)
+    {
+        bool success = _db.UpdateItem("purchaseOrders",
+            p => string.Equals(p["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(p["orderNo"]?.ToString(), id, StringComparison.OrdinalIgnoreCase),
+            existing =>
+            {
+                foreach (var kvp in updatedFields)
+                {
+                    if (kvp.Key.Equals("id", StringComparison.OrdinalIgnoreCase)) continue;
+                    existing[kvp.Key] = kvp.Value != null ? JsonNode.Parse(kvp.Value.ToJsonString()) : null;
+                }
+            });
+
+        if (!success)
+        {
+            return NotFound(new { error = $"Purchase Order '{id}' not found." });
+        }
+
+        var updatedPo = _db.GetItem("purchaseOrders", p =>
+            string.Equals(p["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p["orderNo"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+
+        string orderNo = updatedPo?["orderNo"]?.ToString() ?? id;
+        _db.AppendAuditLog(
+            User?.Identity?.Name ?? "System Administrator",
+            "System Admin",
+            "Updated Purchase Order",
+            "PurchaseOrder",
+            orderNo,
+            $"Updated pending Purchase Order {orderNo} (Total PKR: {updatedPo?["totalPKR"]?.ToString() ?? "0"})");
+
+        return Ok(updatedPo);
+    }
+
+    [HttpDelete("pos/{id}")]
+    public IActionResult DeletePurchaseOrder(string id)
+    {
+        bool deleted = _db.DeleteItem("purchaseOrders", p =>
+            string.Equals(p["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(p["orderNo"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+
+        if (!deleted)
+        {
+            return NotFound(new { error = $"Purchase Order '{id}' not found." });
+        }
+
+        return NoContent();
     }
 
     [HttpPost("pos/{id}/complete")]
@@ -158,7 +271,19 @@ public class ProcurementController : ControllerBase
             return NotFound(new { error = $"Purchase Order '{id}' not found." });
         }
 
+        string currentStatus = targetPo["status"]?.ToString() ?? targetPo["orderStatus"]?.ToString() ?? "";
+        if (string.Equals(currentStatus, "Completed", StringComparison.OrdinalIgnoreCase))
+        {
+            return Ok(new
+            {
+                purchaseOrder = targetPo,
+                newlyCreatedAssets = new JsonArray(),
+                message = $"Purchase Order '{targetPo["orderNo"]}' is already completed."
+            });
+        }
+
         string completedBy = request?["completedBy"]?.ToString() ?? "Store Officer";
+        bool skipAutoInduct = request?["skipAutoInduct"]?.GetValue<bool>() ?? false;
 
         // Mark PO as Completed
         _db.UpdateItem("purchaseOrders",
@@ -166,34 +291,47 @@ public class ProcurementController : ControllerBase
             p =>
             {
                 p["status"] = "Completed";
+                p["orderStatus"] = "Completed";
                 p["deliveredAt"] = DateTime.UtcNow.ToString("o");
                 p["receivedBy"] = completedBy;
             });
 
-        // Automatically create inducted Asset records
+        // Automatically create inducted Asset records unless already registered manually
         var newAssets = new JsonArray();
-        var items = targetPo["items"]?.AsArray();
+        var items = skipAutoInduct ? null : targetPo["items"]?.AsArray();
         if (items != null)
         {
-            int index = 1;
             foreach (var item in items)
             {
                 string desc = item?["description"]?.ToString() ?? "Procured Hardware Unit";
-                int qty = item?["quantity"]?.GetValue<int>() ?? 1;
-                decimal unitCost = item?["estimatedUnitCostPKR"]?.GetValue<decimal>() ?? 50000;
+                int qty = 1;
+                if (item?["quantity"] != null && JsonDatabaseService.TryGetInt(item["quantity"], out int parsedQty) && parsedQty > 0)
+                {
+                    qty = parsedQty;
+                }
+
+                decimal unitCost = 50000;
+                if (item?["estimatedUnitCostPKR"] != null && JsonDatabaseService.TryGetDecimal(item["estimatedUnitCostPKR"], out decimal parsedPrice))
+                {
+                    unitCost = parsedPrice;
+                }
+                else if (item?["price"] != null && JsonDatabaseService.TryGetDecimal(item["price"], out decimal parsedPrice2))
+                {
+                    unitCost = parsedPrice2;
+                }
 
                 for (int q = 0; q < qty; q++)
                 {
                     string tag = $"AST-{DateTime.UtcNow.Year}-{new Random().Next(10000, 99999)}";
                     var asset = new JsonObject
                     {
-                        ["id"] = $"ast-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{index++}",
+                        ["id"] = _db.GenerateUniqueId("ast"),
                         ["assetTag"] = tag,
                         ["model"] = desc,
                         ["type"] = "Hardware",
-                        ["category"] = "Hardware & Networking",
-                        ["serialNumber"] = $"SN-{Guid.NewGuid():N}".Substring(0, 15).ToUpper(),
-                        ["plantId"] = "plant-1",
+                        ["category"] = item?["category"]?.ToString() ?? "Hardware & Networking",
+                        ["serialNumber"] = $"SN-{Guid.NewGuid():N}"[..15].ToUpper(),
+                        ["plantId"] = targetPo["plantId"]?.ToString() ?? "plant-1",
                         ["department"] = "IT Infrastructure",
                         ["locationRoom"] = "Central IT Store",
                         ["status"] = "In Stock",

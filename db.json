@@ -123,6 +123,44 @@
   ],
   "vendors": [
     {
+      "code": "VND-2 ST-238",
+      "name": "2 start solutions",
+      "category": "Enterprise Hardware \u0026 Infrastructure",
+      "contactPerson": "2 start solutions",
+      "email": "abc12@gmail.com",
+      "phone": "\u002B92 344 9176543",
+      "address": "Industrial Blue Area, Islamabad, Pakistan",
+      "rating": 4.5,
+      "activeContracts": 1,
+      "slaHours": 4,
+      "supportHotline": "\u002B92 344 9176543",
+      "suppliedCategories": [
+        "Server",
+        "Network Switch"
+      ],
+      "totalSpendPKR": 0,
+      "id": "ven-1796015332631-2-42a9"
+    },
+    {
+      "code": "VND-2 ST-586",
+      "name": "2 start solutions",
+      "category": "Enterprise Hardware \u0026 Infrastructure",
+      "contactPerson": "2 start solutions",
+      "email": "abc12@gmail.com",
+      "phone": "\u002B92 344 9176543",
+      "address": "Industrial Blue Area, Islamabad, Pakistan",
+      "rating": 4.5,
+      "activeContracts": 1,
+      "slaHours": 4,
+      "supportHotline": "\u002B92 344 9176543",
+      "suppliedCategories": [
+        "Server",
+        "Network Switch"
+      ],
+      "totalSpendPKR": 0,
+      "id": "ven-1796015069717-1-f740"
+    },
+    {
       "code": "VND-2 ST-969",
       "name": "2 start solutions",
       "category": "Enterprise Hardware \u0026 Infrastructure",
@@ -291,6 +329,18 @@
     }
   ],
   "employees": [
+    {
+      "name": "Imran Ashraf",
+      "designation": "Senior Systems Administrator",
+      "employeeNumber": "FCCL-03919",
+      "department": "IT Infrastructure \u0026 Network",
+      "plantId": "plant-1",
+      "email": "imran.ashraf@fccl.com.pk",
+      "phone": "\u002B92 321 987-6543",
+      "status": "Active",
+      "id": "emp-1796017099514-3-72dc",
+      "assignedAssetTags": []
+    },
     {
       "name": "Hasan Imran",
       "designation": "IT Internee",
@@ -470,12 +520,7 @@
         "cpu": "2x Intel Xeon Gold 6338 (64 Cores Total)",
         "ramGb": 128,
         "storageGb": 7680,
-        "os": "Red Hat Enterprise Linux 9.2 (64-bit)",
-        "ipAddress": "10.14.10.16",
-        "macAddress": "F4:02:70:89:AB:02",
-        "powerDrawWatts": 640,
-        "weightKg": 28.5,
-        "firmwareVersion": "iDRAC9 v6.10.80"
+        "os": "Red Hat Enterprise Linux 9.2 (64-bit)"
       },
       "notes": "High-Availability Database Cluster Node 2"
     },
@@ -1223,6 +1268,84 @@
       "previousHash": "0xaf39059e0004",
       "recordHash": "0xae5e4c010005",
       "changesSummary": "Hardware inventory reported RAM 128GB; matched to WO-HTR-2026-041."
+    },
+    {
+      "id": "log-1796023543465-1-4f30",
+      "sequence": 6,
+      "timestampUtc": "2026-11-30T07:25:43.4650707Z",
+      "actor": "admin@fccl.com.pk",
+      "actorRole": "System Admin",
+      "action": "Updated Item Category",
+      "entityType": "Category",
+      "entityId": "CAT-SPP",
+      "previousHash": "0xae5e4c010005",
+      "recordHash": "f7ea8cb7e37760af",
+      "changesSummary": "Updated category CAT-SPP -\u003E CAT-SPP (Name: \u0022Spare Parts\u0022, Description: \u0022Mouse, keyboards\u0022)"
+    },
+    {
+      "id": "log-1796023655966-2-a7d0",
+      "sequence": 7,
+      "timestampUtc": "2026-11-30T07:27:35.9669044Z",
+      "actor": "admin@fccl.com.pk",
+      "actorRole": "System Admin",
+      "action": "Updated Employee",
+      "entityType": "Employee",
+      "entityId": "INT-6969",
+      "previousHash": "f7ea8cb7e37760af",
+      "recordHash": "af8b7e2bfb9da042",
+      "changesSummary": "Updated employee details for Hasan Imran (Dept: MIS/IT)"
+    },
+    {
+      "id": "log-1796023668842-3-7b55",
+      "sequence": 8,
+      "timestampUtc": "2026-11-30T07:27:48.8426075Z",
+      "actor": "admin@fccl.com.pk",
+      "actorRole": "System Admin",
+      "action": "Updated Asset",
+      "entityType": "Asset",
+      "entityId": "AST-SVR-00492",
+      "previousHash": "af8b7e2bfb9da042",
+      "recordHash": "a2282252df70c358",
+      "changesSummary": "Updated asset AST-SVR-00492 (Dell PowerEdge R750xs (2U Dual-Xeon))"
+    },
+    {
+      "id": "log-1796023693042-4-cdc0",
+      "sequence": 9,
+      "timestampUtc": "2026-11-30T07:28:13.0429013Z",
+      "actor": "admin@fccl.com.pk",
+      "actorRole": "System Admin",
+      "action": "Updated Spare Part",
+      "entityType": "StockItem",
+      "entityId": "SP-7455",
+      "previousHash": "a2282252df70c358",
+      "recordHash": "2eb32c5c36bb3e25",
+      "changesSummary": "Updated spare part QR code scanner (SP-7455)"
+    },
+    {
+      "id": "log-1796023735831-5-2125",
+      "sequence": 10,
+      "timestampUtc": "2026-11-30T07:28:55.8310862Z",
+      "actor": "admin@fccl.com.pk",
+      "actorRole": "System Admin",
+      "action": "Updated Purchase Order",
+      "entityType": "PurchaseOrder",
+      "entityId": "PO-HTR-2026-0045",
+      "previousHash": "2eb32c5c36bb3e25",
+      "recordHash": "86d7012eb1436cdf",
+      "changesSummary": "Updated pending Purchase Order PO-HTR-2026-0045 (Total PKR: 2570000)"
+    },
+    {
+      "id": "log-1796023832282-6-ba70",
+      "sequence": 11,
+      "timestampUtc": "2026-11-30T07:30:32.2823589Z",
+      "actor": "admin@fccl.com.pk",
+      "actorRole": "System Admin",
+      "action": "Updated Vendor",
+      "entityType": "Vendor",
+      "entityId": "VND-2 ST-586",
+      "previousHash": "86d7012eb1436cdf",
+      "recordHash": "0382330308305185",
+      "changesSummary": "Updated vendor \u00222 start solutions\u0022 (VND-2 ST-586)"
     }
   ],
   "purchaseRequests": [
@@ -1413,9 +1536,9 @@
           "category": "Server",
           "qty": 1,
           "price": 1850000,
-          "discount": 50000,
-          "total": 1800000,
-          "suggestedModel": "Dell PowerEdge R760"
+          "discount": 0,
+          "total": 1850000,
+          "suggestedModel": "Dell PowerEdge R760 2U Rack Server (2x Intel Xeon Gold 6430, 128GB DDR5, 4x 1.92TB NVMe SSD)"
         },
         {
           "itemNo": 2,
@@ -1423,15 +1546,15 @@
           "category": "Industrial Laptop",
           "qty": 2,
           "price": 360000,
-          "discount": 20000,
-          "total": 700000,
-          "suggestedModel": "Dell Latitude 5540 Rugged"
+          "discount": 0,
+          "total": 720000,
+          "suggestedModel": "Dell Latitude 5540 Rugged Field Inspection Laptop"
         }
       ],
-      "subtotalPKR": 2500000,
+      "subtotalPKR": 2570000,
       "taxPKR": 450000,
       "shippingPKR": 25000,
-      "totalPKR": 2975000,
+      "totalPKR": 2570000,
       "orderStatus": "Started",
       "deliveryMethod": "Specialized Secure Transport (DHL Supply Chain PK)",
       "deliveryDate": "2026-11-12",
@@ -1448,7 +1571,7 @@
     {
       "code": "CAT-SPP",
       "name": "Spare Parts",
-      "description": "Mouse"
+      "description": "Mouse, keyboards"
     },
     {
       "code": "CAT-IBR",
@@ -1490,5 +1613,6 @@
       "name": "Storage \u0026 SAN Arrays",
       "description": "All-flash NVMe and iSCSI storage arrays."
     }
-  ]
+  ],
+  "departments": []
 }

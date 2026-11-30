@@ -10,6 +10,7 @@ import {
   PurchaseRequest,
   UserRole,
   AssetCategory,
+  AuditLog,
 } from '../types/inventory.ts';
 import { RegisterSparePartModal, CreateItemCategoryModal, CreatePurchaseRequestModal } from './forms/index.ts';
 import { calculateStockHealth, formatPKR, formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
@@ -39,10 +40,13 @@ interface StockAndSparesViewProps {
   onNavigateToVendor: (vendorId: string) => void;
   completedPOs?: PurchaseOrder[];
   itemCategories?: ItemCategory[];
-  onSaveCategory?: (cat: ItemCategory) => void;
+  auditLogs?: AuditLog[];
+  onSaveCategory?: (cat: ItemCategory, originalCode?: string) => Promise<void> | void;
   currentRole?: UserRole;
   currentUserName?: string;
-  onAddPR?: (pr: PurchaseRequest) => void;
+  onAddPR?: (pr: PurchaseRequest) => Promise<void> | void;
+  onUpdatePendingPO?: (po: PurchaseOrder) => Promise<void> | void;
+  onUpdateStockItem?: (id: string, updatedFields: Partial<StockItem>) => Promise<void> | void;
 }
 
 export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
@@ -57,10 +61,13 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
   onNavigateToVendor,
   completedPOs = [],
   itemCategories = [],
+  auditLogs = [],
   onSaveCategory,
   currentRole = 'Admin',
   currentUserName = 'Store Officer',
   onAddPR,
+  onUpdatePendingPO,
+  onUpdateStockItem,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -322,10 +329,10 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                         <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex">
                           <div
                             className={`h-full rounded-full transition-all ${item.status === 'Critical Reorder'
-                                ? 'bg-rose-500'
-                                : item.status === 'Low Stock'
-                                  ? 'bg-amber-500'
-                                  : 'bg-emerald-500'
+                              ? 'bg-rose-500'
+                              : item.status === 'Low Stock'
+                                ? 'bg-amber-500'
+                                : 'bg-emerald-500'
                               }`}
                             style={{ width: `${Math.max(8, fillPct)}%` }}
                           />
@@ -494,8 +501,9 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
       <CreatePurchaseRequestModal
         isOpen={!!prModalStockItem}
         onClose={() => setPrModalStockItem(null)}
-        pendingPOs={[]}
+        pendingPOs={completedPOs.filter((po) => po.orderStatus !== 'Completed')}
         vendors={vendors}
+        auditLogs={auditLogs}
         currentRole={currentRole}
         currentUserName={currentUserName}
         initialTitle={prModalStockItem ? `Stock Replenishment: ${prModalStockItem.name} (${prModalStockItem.sku})` : ''}
@@ -513,20 +521,20 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
         initialItems={
           prModalStockItem
             ? [
-                {
-                  id: `row-stk-${prModalStockItem.id}`,
-                  category: (prModalStockItem.category as AssetCategory) || 'Hardware & Networking',
-                  description: `${prModalStockItem.name} (${prModalStockItem.sku})`,
-                  qty: Math.max(1, prModalStockItem.reorderPoint),
-                  unitPrice: prModalStockItem.unitPricePKR,
-                },
-              ]
+              {
+                id: `row-stk-${prModalStockItem.id}`,
+                category: (prModalStockItem.category as AssetCategory) || 'Hardware & Networking',
+                description: `${prModalStockItem.name} (${prModalStockItem.sku})`,
+                qty: Math.max(1, prModalStockItem.reorderPoint),
+                unitPrice: prModalStockItem.unitPricePKR,
+              },
+            ]
             : undefined
         }
         onSubmitPR={(newPR) => {
-          if (onAddPR) onAddPR(newPR);
-          setPrModalStockItem(null);
+          if (onAddPR) return onAddPR(newPR);
         }}
+        onUpdatePendingPO={onUpdatePendingPO}
       />
 
       {/* =========================================================================
@@ -538,7 +546,10 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
         completedPOs={completedPOs}
         vendors={vendors}
         itemCategories={itemCategories}
+        existingStockItems={stockItems}
+        auditLogs={auditLogs}
         onRegisterSparePart={onAddNewStockItem}
+        onUpdateSparePart={onUpdateStockItem}
         onOpenCreateCategory={() => setIsCategoryModalOpen(true)}
       />
 
@@ -549,7 +560,8 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
         isOpen={isCategoryModalOpen}
         onClose={() => setIsCategoryModalOpen(false)}
         existingCategories={itemCategories}
-        onSaveCategory={(cat) => onSaveCategory && onSaveCategory(cat)}
+        auditLogs={auditLogs}
+        onSaveCategory={(cat, origCode) => onSaveCategory && onSaveCategory(cat, origCode)}
       />
     </div>
   );

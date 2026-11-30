@@ -53,11 +53,14 @@ public class AuthController : ControllerBase
     [HttpGet("challenge")]
     public IActionResult GetChallenge([FromQuery] string? username)
     {
-        string targetUser = string.IsNullOrWhiteSpace(username) ? "admin@fccl.com.pk" : username;
-        var (success, error, token, session, user) = _db.CreateChallenge(targetUser);
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return BadRequest(new { error = "Username query parameter is required." });
+        }
+        var (success, error, token, session, user) = _db.CreateChallenge(username);
         if (!success)
         {
-            return NotFound(new { error, hint = "Provide a valid username, e.g. /api/auth/challenge?username=admin@fccl.com.pk" });
+            return NotFound(new { error });
         }
 
         return Ok(new

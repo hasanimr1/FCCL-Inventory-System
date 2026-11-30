@@ -22,6 +22,49 @@ public class JsonDatabaseService
     private readonly ILogger<JsonDatabaseService> _logger;
     private JsonObject _root;
     private readonly ConcurrentDictionary<string, ChallengeSession> _activeChallenges = new();
+    private long _idSequence = 0;
+
+    public string GenerateUniqueId(string prefix)
+    {
+        long seq = Interlocked.Increment(ref _idSequence);
+        long ms = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string suffix = Guid.NewGuid().ToString("N")[..4];
+        return $"{prefix}-{ms}-{seq}-{suffix}";
+    }
+
+    public static bool TryGetInt(JsonNode? node, out int value)
+    {
+        value = 0;
+        if (node == null) return false;
+        if (node is JsonValue val)
+        {
+            if (val.TryGetValue<int>(out value)) return true;
+            if (val.TryGetValue<long>(out long lVal) && lVal >= int.MinValue && lVal <= int.MaxValue)
+            {
+                value = (int)lVal;
+                return true;
+            }
+            if (val.TryGetValue<string>(out string? s) && int.TryParse(s, out value)) return true;
+        }
+        return false;
+    }
+
+    public static bool TryGetDecimal(JsonNode? node, out decimal value)
+    {
+        value = 0;
+        if (node == null) return false;
+        if (node is JsonValue val)
+        {
+            if (val.TryGetValue<decimal>(out value)) return true;
+            if (val.TryGetValue<double>(out double dVal))
+            {
+                value = (decimal)dVal;
+                return true;
+            }
+            if (val.TryGetValue<string>(out string? s) && decimal.TryParse(s, out value)) return true;
+        }
+        return false;
+    }
 
     public JsonDatabaseService(IConfiguration configuration, ILogger<JsonDatabaseService> logger)
     {
@@ -329,6 +372,112 @@ public class JsonDatabaseService
         }
     }
 
+    public (JsonObject Item, bool Created) UpsertCategoryAtomic(string? requestedCode, string name, string description)
+    {
+        static string Extract3Letters(string? c)
+        {
+            if (string.IsNullOrWhiteSpace(c)) return "";
+            string clean = c.Replace("CAT-", "", StringComparison.OrdinalIgnoreCase).Replace("-", "");
+            return clean.Length >= 3 ? clean.Substring(0, 3).ToUpperInvariant() : clean.ToUpperInvariant();
+        }
+
+        lock (_fileLock)
+        {
+            if (!_root.TryGetPropertyValue("itemCategories", out var node) || node is not JsonArray arr)
+            {
+                arr = new JsonArray();
+                _root["itemCategories"] = arr;
+            }
+
+            // If exact requested code exists, update in-place
+            if (!string.IsNullOrWhiteSpace(requestedCode))
+            {
+                foreach (var item in arr)
+                {
+                    if (item is JsonObject existing &&
+                        string.Equals(existing["code"]?.ToString(), requestedCode, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existing["name"] = name;
+                        existing["description"] = description;
+                        SaveInternal(_root);
+                        return (JsonNode.Parse(existing.ToJsonString())!.AsObject(), false);
+                    }
+                }
+            }
+
+            var existing3LetterCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in arr)
+            {
+                if (item is JsonObject catObj)
+                {
+                    string three = Extract3Letters(catObj["code"]?.ToString());
+                    if (!string.IsNullOrEmpty(three)) existing3LetterCodes.Add(three);
+                }
+            }
+
+            string code = requestedCode ?? "";
+            if (string.IsNullOrWhiteSpace(code) || existing3LetterCodes.Contains(Extract3Letters(code)))
+            {
+                string cleanLetters = new string(name.Where(char.IsLetter).ToArray()).ToUpperInvariant();
+                if (cleanLetters.Length < 3) cleanLetters = cleanLetters.PadRight(3, 'X');
+
+                string chosen3 = "";
+                for (int i = 0; i <= cleanLetters.Length - 3; i++)
+                {
+                    string candidate = cleanLetters.Substring(i, 3);
+                    if (!existing3LetterCodes.Contains(candidate))
+                    {
+                        chosen3 = candidate;
+                        break;
+                    }
+                }
+
+                if (string.IsNullOrEmpty(chosen3))
+                {
+                    const string alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+                    string prefix2 = cleanLetters.Substring(0, 2);
+                    foreach (char ch in alpha)
+                    {
+                        string candidate = $"{prefix2}{ch}";
+                        if (!existing3LetterCodes.Contains(candidate))
+                        {
+                            chosen3 = candidate;
+                            break;
+                        }
+                    }
+                    if (string.IsNullOrEmpty(chosen3))
+                    {
+                        foreach (char c1 in alpha)
+                        {
+                            foreach (char c2 in alpha)
+                            {
+                                string candidate = $"{cleanLetters[0]}{c1}{c2}";
+                                if (!existing3LetterCodes.Contains(candidate))
+                                {
+                                    chosen3 = candidate;
+                                    break;
+                                }
+                            }
+                            if (!string.IsNullOrEmpty(chosen3)) break;
+                        }
+                    }
+                }
+
+                code = $"CAT-{chosen3}";
+            }
+
+            var newCategory = new JsonObject
+            {
+                ["code"] = code,
+                ["name"] = name,
+                ["description"] = description
+            };
+            arr.Insert(0, newCategory);
+            SaveInternal(_root);
+            return (JsonNode.Parse(newCategory.ToJsonString())!.AsObject(), true);
+        }
+    }
+
     public JsonObject GetFullDatabase()
     {
         lock (_fileLock)
@@ -512,5 +661,224 @@ public class JsonDatabaseService
         using var sha256 = SHA256.Create();
         byte[] hashBytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(input));
         return Convert.ToHexString(hashBytes).ToLowerInvariant();
+    }
+
+    public JsonObject AppendAuditLog(
+        string actor,
+        string actorRole,
+        string action,
+        string entityType,
+        string entityId,
+        string changesSummary)
+    {
+        lock (_fileLock)
+        {
+            if (!_root.TryGetPropertyValue("auditLogs", out var node) || node is not JsonArray logs)
+            {
+                logs = new JsonArray();
+                _root["auditLogs"] = logs;
+            }
+
+            int nextSeq = 1;
+            string prevHash = "0000000000000000";
+            if (logs.Count > 0 && logs[^1] is JsonObject lastLog)
+            {
+                if (TryGetInt(lastLog["sequence"], out int lastSeq))
+                {
+                    nextSeq = lastSeq + 1;
+                }
+                else
+                {
+                    nextSeq = logs.Count + 1;
+                }
+                prevHash = lastLog["recordHash"]?.ToString() ?? prevHash;
+            }
+
+            string timestamp = DateTime.UtcNow.ToString("o");
+            string rawPayload = $"{nextSeq}|{timestamp}|{actor}|{action}|{entityType}|{entityId}|{changesSummary}|{prevHash}";
+            using var sha256 = SHA256.Create();
+            string recordHash = Convert.ToHexString(sha256.ComputeHash(Encoding.UTF8.GetBytes(rawPayload))).ToLowerInvariant()[..16];
+
+            var entry = new JsonObject
+            {
+                ["id"] = GenerateUniqueId("log"),
+                ["sequence"] = nextSeq,
+                ["timestampUtc"] = timestamp,
+                ["actor"] = string.IsNullOrWhiteSpace(actor) ? "System Administrator" : actor,
+                ["actorRole"] = string.IsNullOrWhiteSpace(actorRole) ? "System Admin" : actorRole,
+                ["action"] = action,
+                ["entityType"] = entityType,
+                ["entityId"] = entityId,
+                ["previousHash"] = prevHash,
+                ["recordHash"] = recordHash,
+                ["changesSummary"] = changesSummary
+            };
+
+            logs.Add(entry);
+            SaveInternal(_root);
+            return (JsonObject)JsonNode.Parse(entry.ToJsonString())!;
+        }
+    }
+
+    /// <summary>
+    /// Paginates a JsonArray when page or pageSize is supplied.
+    /// Returns the raw JsonArray when both are null for backward compatibility.
+    /// </summary>
+    public static JsonNode Paginate(JsonArray items, int? page, int? pageSize, int defaultPageSize = 50, int maxPageSize = 500)
+    {
+        if (page == null && pageSize == null)
+        {
+            return items;
+        }
+
+        int resolvedPageSize = Math.Clamp(pageSize ?? defaultPageSize, 1, maxPageSize);
+        int totalCount = items.Count;
+        int totalPages = totalCount == 0 ? 1 : (int)Math.Ceiling(totalCount / (double)resolvedPageSize);
+        int resolvedPage = Math.Clamp(page ?? 1, 1, totalPages);
+
+        int skip = (resolvedPage - 1) * resolvedPageSize;
+        var sliced = new JsonArray();
+        for (int i = skip; i < Math.Min(skip + resolvedPageSize, totalCount); i++)
+        {
+            var node = items[i];
+            if (node != null)
+            {
+                sliced.Add(JsonNode.Parse(node.ToJsonString()));
+            }
+        }
+
+        return new JsonObject
+        {
+            ["items"] = sliced,
+            ["page"] = resolvedPage,
+            ["pageSize"] = resolvedPageSize,
+            ["totalCount"] = totalCount,
+            ["totalPages"] = totalPages,
+            ["hasNextPage"] = resolvedPage < totalPages,
+            ["hasPreviousPage"] = resolvedPage > 1
+        };
+    }
+
+    /// <summary>
+    /// Executes multi-collection writes against a deep-cloned staging root under _fileLock.
+    /// If any step throws, the live _root is untouched (automatic rollback).
+    /// </summary>
+    public T ExecuteTransaction<T>(Func<JsonTransactionContext, T> work)
+    {
+        lock (_fileLock)
+        {
+            var stagedRoot = JsonNode.Parse(_root.ToJsonString())?.AsObject()
+                ?? throw new InvalidOperationException("Failed to clone database root for transaction.");
+
+            var ctx = new JsonTransactionContext(stagedRoot, GenerateUniqueId);
+            T result = work(ctx);
+
+            // Commit staged root and persist atomically
+            _root = stagedRoot;
+            SaveInternal(_root);
+            return result;
+        }
+    }
+
+    public void ExecuteTransaction(Action<JsonTransactionContext> work)
+    {
+        ExecuteTransaction(ctx =>
+        {
+            work(ctx);
+            return true;
+        });
+    }
+}
+
+public class JsonTransactionContext
+{
+    private readonly JsonObject _stagedRoot;
+    private readonly Func<string, string> _idGen;
+
+    public JsonTransactionContext(JsonObject stagedRoot, Func<string, string> idGen)
+    {
+        _stagedRoot = stagedRoot;
+        _idGen = idGen;
+    }
+
+    public JsonArray GetCollection(string name)
+    {
+        if (_stagedRoot.TryGetPropertyValue(name, out var node) && node is JsonArray arr)
+        {
+            return arr;
+        }
+        var created = new JsonArray();
+        _stagedRoot[name] = created;
+        return created;
+    }
+
+    public JsonObject AddItem(string collectionName, JsonObject item)
+    {
+        var arr = GetCollection(collectionName);
+        var cloned = JsonNode.Parse(item.ToJsonString())!.AsObject();
+        arr.Add(cloned);
+        return (JsonObject)JsonNode.Parse(cloned.ToJsonString())!;
+    }
+
+    public bool UpdateItem(string collectionName, Func<JsonObject, bool> predicate, Action<JsonObject> updateAction)
+    {
+        var arr = GetCollection(collectionName);
+        foreach (var node in arr)
+        {
+            if (node is JsonObject obj && predicate(obj))
+            {
+                updateAction(obj);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public JsonObject AppendAuditLog(
+        string actor,
+        string actorRole,
+        string action,
+        string entityType,
+        string entityId,
+        string changesSummary)
+    {
+        var logs = GetCollection("auditLogs");
+        int nextSeq = 1;
+        string prevHash = "0000000000000000";
+        if (logs.Count > 0 && logs[^1] is JsonObject lastLog)
+        {
+            if (JsonDatabaseService.TryGetInt(lastLog["sequence"], out int lastSeq))
+            {
+                nextSeq = lastSeq + 1;
+            }
+            else
+            {
+                nextSeq = logs.Count + 1;
+            }
+            prevHash = lastLog["recordHash"]?.ToString() ?? prevHash;
+        }
+
+        string timestamp = DateTime.UtcNow.ToString("o");
+        string rawPayload = $"{nextSeq}|{timestamp}|{actor}|{action}|{entityType}|{entityId}|{changesSummary}|{prevHash}";
+        using var sha256 = SHA256.Create();
+        string recordHash = Convert.ToHexString(sha256.ComputeHash(Encoding.UTF8.GetBytes(rawPayload))).ToLowerInvariant()[..16];
+
+        var entry = new JsonObject
+        {
+            ["id"] = _idGen("log"),
+            ["sequence"] = nextSeq,
+            ["timestampUtc"] = timestamp,
+            ["actor"] = string.IsNullOrWhiteSpace(actor) ? "System Administrator" : actor,
+            ["actorRole"] = string.IsNullOrWhiteSpace(actorRole) ? "System Admin" : actorRole,
+            ["action"] = action,
+            ["entityType"] = entityType,
+            ["entityId"] = entityId,
+            ["previousHash"] = prevHash,
+            ["recordHash"] = recordHash,
+            ["changesSummary"] = changesSummary
+        };
+
+        logs.Add(entry);
+        return (JsonObject)JsonNode.Parse(entry.ToJsonString())!;
     }
 }

@@ -7,6 +7,9 @@ import {
   Plant,
   PlantId,
   ItemCategory,
+  Employee,
+  Vendor,
+  AuditLog,
 } from '../types/inventory.ts';
 import { CreateWorkOrderModal, CreateItemCategoryModal } from './forms/index.ts';
 import { formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
@@ -29,7 +32,10 @@ interface WorkOrdersViewProps {
   onAddWorkOrder: (order: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'>) => void;
   onUpdateStatus: (orderId: string, status: WorkOrderStatus) => void;
   itemCategories?: ItemCategory[];
-  onSaveCategory?: (cat: ItemCategory) => void;
+  employees?: Employee[];
+  vendors?: Vendor[];
+  auditLogs?: AuditLog[];
+  onSaveCategory?: (cat: ItemCategory, originalCode?: string) => Promise<void> | void;
 }
 
 export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
@@ -40,6 +46,9 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   onAddWorkOrder,
   onUpdateStatus,
   itemCategories = [],
+  employees = [],
+  vendors = [],
+  auditLogs = [],
   onSaveCategory,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -190,10 +199,10 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
 
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${order.priority === 'Critical'
-                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                          : order.priority === 'High'
-                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                            : 'bg-slate-100 text-slate-700'
+                        ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                        : order.priority === 'High'
+                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : 'bg-slate-100 text-slate-700'
                         }`}
                     >
                       {order.priority}
@@ -267,11 +276,14 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       <CreateWorkOrderModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        unapprovedOrders={workOrders.filter((w) => w.status === 'New')}
+        unapprovedOrders={workOrders.filter((w) => w.status === 'New' || w.status === 'Open' || w.status === 'In Progress')}
         assets={assets}
         itemCategories={itemCategories}
+        employees={employees}
+        vendors={vendors}
+        auditLogs={auditLogs}
         onSaveWorkOrder={(orderData) => {
-          onAddWorkOrder(orderData);
+          return onAddWorkOrder(orderData);
         }}
         onOpenCreateCategory={() => setIsCategoryModalOpen(true)}
       />
@@ -283,7 +295,8 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
         isOpen={isCategoryModalOpen}
         onClose={() => setIsCategoryModalOpen(false)}
         existingCategories={itemCategories}
-        onSaveCategory={(cat) => onSaveCategory && onSaveCategory(cat)}
+        auditLogs={auditLogs}
+        onSaveCategory={(cat, origCode) => onSaveCategory && onSaveCategory(cat, origCode)}
       />
     </div>
   );

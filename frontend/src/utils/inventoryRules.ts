@@ -257,18 +257,24 @@ export function computeRecordHash(previousHash: string, sequence: number, entity
  * Verifies that the audit chain is unbroken.
  */
 export function verifyAuditHashChain(
-  logs: { sequence: number; previousHash: string; recordHash: string; entityId: string; action: string }[]
+  logs: { sequence?: number; previousHash?: string; recordHash?: string; entityId?: string; action?: string }[]
 ): { isValid: boolean; brokenAtSequence?: number } {
+  if (!Array.isArray(logs) || logs.length === 0) return { isValid: true };
   for (let i = 0; i < logs.length; i++) {
     const current = logs[i];
-    const expectedHash = computeRecordHash(current.previousHash, current.sequence, current.entityId, current.action);
+    if (!current) continue;
+    const seq = current.sequence ?? i + 1;
+    const prevHash = current.previousHash ?? '';
+    const entityId = current.entityId ?? '';
+    const action = current.action ?? '';
+    const expectedHash = computeRecordHash(prevHash, seq, entityId, action);
     if (current.recordHash !== expectedHash) {
-      return { isValid: false, brokenAtSequence: current.sequence };
+      return { isValid: false, brokenAtSequence: seq };
     }
     if (i > 0) {
       const prev = logs[i - 1];
-      if (current.previousHash !== prev.recordHash) {
-        return { isValid: false, brokenAtSequence: current.sequence };
+      if (prev && current.previousHash !== prev.recordHash) {
+        return { isValid: false, brokenAtSequence: seq };
       }
     }
   }

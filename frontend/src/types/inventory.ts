@@ -225,7 +225,7 @@ export interface AuditLog {
   actor: string;
   actorRole: string;
   action: string;
-  entityType: 'Asset' | 'Assignment' | 'StockItem' | 'Rack' | 'Vendor' | 'WorkOrder' | 'PurchaseRequest' | 'PurchaseOrder';
+  entityType: 'Asset' | 'Assignment' | 'StockItem' | 'Rack' | 'Vendor' | 'WorkOrder' | 'PurchaseRequest' | 'PurchaseOrder' | 'Category' | 'Employee';
   entityId: string;
   previousHash: string;
   recordHash: string;

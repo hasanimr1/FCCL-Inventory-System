@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AddVendorModal, CreatePurchaseRequestModal } from './forms/index.ts';
 import {
   Vendor,
@@ -8,6 +8,7 @@ import {
   PurchaseOrder,
   PurchaseRequest,
   UserRole,
+  AuditLog,
 } from '../types/inventory.ts';
 import { formatPKR, getDeviceNumber } from '../utils/inventoryRules.ts';
 import {
@@ -33,14 +34,16 @@ interface SupplierTrackingViewProps {
   assets: Asset[];
   stockItems: StockItem[];
   purchaseOrders?: PurchaseOrder[];
+  auditLogs?: AuditLog[];
   selectedVendorId?: string;
   onSelectVendor?: (vendorId: string) => void;
-  onAddVendor: (vendor: Omit<Vendor, 'id'>) => void;
+  onAddVendor: (vendor: Omit<Vendor, 'id'>, editingId?: string) => Promise<void> | void;
   onNavigateToAsset: (assetTag: string) => void;
   onNavigateToProcurement?: (vendorId?: string, poId?: string) => void;
   currentRole?: UserRole;
   currentUserName?: string;
-  onAddPR?: (pr: PurchaseRequest) => void;
+  onAddPR?: (pr: PurchaseRequest) => Promise<void> | void;
+  onUpdatePendingPO?: (po: PurchaseOrder) => Promise<void> | void;
 }
 
 export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
@@ -48,6 +51,7 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
   assets,
   stockItems,
   purchaseOrders = [],
+  auditLogs = [],
   selectedVendorId,
   onSelectVendor,
   onAddVendor,
@@ -56,10 +60,17 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
   currentRole,
   currentUserName,
   onAddPR,
+  onUpdatePendingPO,
 }) => {
   const [activeVendorId, setActiveVendorId] = useState<string>(
     selectedVendorId || vendors[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (selectedVendorId) {
+      setActiveVendorId(selectedVendorId);
+    }
+  }, [selectedVendorId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   // Bug 9: PR modal state for "Issue Purchase Order" button
@@ -438,25 +449,27 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         existingVendors={vendors}
-        onSaveVendor={(newVendorData) => {
-          onAddVendor(newVendorData);
+        auditLogs={auditLogs}
+        onSaveVendor={(newVendorData, editingId) => {
+          return onAddVendor(newVendorData, editingId);
         }}
       />
 
       {/* Bug 9: Issue Purchase Order — opens PR form with vendor pre-filled */}
-      {isPRModalOpen && vendors.find(v => v.id === activeVendorId) && (
+      {isPRModalOpen && currentVendor && (
         <CreatePurchaseRequestModal
           isOpen={isPRModalOpen}
           onClose={() => setIsPRModalOpen(false)}
           currentRole={currentRole || 'Admin'}
           currentUserName={currentUserName || ''}
           vendors={vendors}
+          auditLogs={auditLogs}
           pendingPOs={purchaseOrders.filter(po => po.orderStatus !== 'Completed')}
-          initialSupplierName={vendors.find(v => v.id === activeVendorId)?.name || ''}
+          initialSupplierName={currentVendor.name}
           onSubmitPR={(pr) => {
-            onAddPR && onAddPR(pr);
-            setIsPRModalOpen(false);
+            if (onAddPR) return onAddPR(pr);
           }}
+          onUpdatePendingPO={onUpdatePendingPO}
         />
       )}
     </div>

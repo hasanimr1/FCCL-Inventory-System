@@ -8,6 +8,7 @@ import {
   Vendor,
   Employee,
   ItemCategory,
+  AuditLog,
   AssetLifecycleStatus,
   WorkOrderStatus,
 } from '../types/inventory.ts';
@@ -28,6 +29,15 @@ import {
 
 const API_BASE = '/api';
 
+export function getAuthHeaders(): Record<string, string> {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('fccl_jwt_token') : null;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
 export interface BackendStatus {
   connected: boolean;
   dotnetBackend: boolean;
@@ -40,7 +50,7 @@ export interface BackendStatus {
  */
 export async function checkBackendHealth(): Promise<BackendStatus> {
   try {
-    const res = await fetch(`${API_BASE}/assets`, { method: 'GET' });
+    const res = await fetch(`${API_BASE}/assets`, { method: 'GET', headers: getAuthHeaders() });
     if (res.ok) {
       return {
         connected: true,
@@ -65,7 +75,7 @@ export async function checkBackendHealth(): Promise<BackendStatus> {
  */
 export async function fetchAssetsFromApi(): Promise<Asset[]> {
   try {
-    const res = await fetch(`${API_BASE}/assets`);
+    const res = await fetch(`${API_BASE}/assets`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -97,7 +107,7 @@ export async function createAssetApi(newAsset: Omit<Asset, 'id' | 'liveStatus'>)
   try {
     const res = await fetch(`${API_BASE}/assets`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(newAsset),
     });
     if (res.ok) {
@@ -120,7 +130,7 @@ export async function issueAssetApi(assetId: string, employeeId: string, notes?:
   try {
     const res = await fetch(`${API_BASE}/assets/${encodeURIComponent(assetId)}/issue`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ employeeId, notes, issuedBy: 'System Administrator' }),
     });
     if (res.ok) {
@@ -139,7 +149,7 @@ export async function updateAssetStatusApi(assetId: string, status: AssetLifecyc
   try {
     await fetch(`${API_BASE}/assets/${encodeURIComponent(assetId)}`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ status }),
     });
   } catch (err) {
@@ -152,7 +162,7 @@ export async function updateAssetStatusApi(assetId: string, status: AssetLifecyc
  */
 export async function fetchWorkOrdersFromApi(): Promise<WorkOrder[]> {
   try {
-    const res = await fetch(`${API_BASE}/workorders`);
+    const res = await fetch(`${API_BASE}/workorders`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -179,7 +189,7 @@ export async function createWorkOrderApi(orderData: Omit<WorkOrder, 'id' | 'work
   try {
     const res = await fetch(`${API_BASE}/workorders`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(orderData),
     });
     if (res.ok) {
@@ -201,7 +211,7 @@ export async function createWorkOrderApi(orderData: Omit<WorkOrder, 'id' | 'work
  */
 export async function fetchPurchaseRequestsFromApi(): Promise<PurchaseRequest[]> {
   try {
-    const res = await fetch(`${API_BASE}/procurement/prs`);
+    const res = await fetch(`${API_BASE}/procurement/prs`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -221,7 +231,7 @@ export async function createPRApi(pr: PurchaseRequest): Promise<PurchaseRequest>
   try {
     const res = await fetch(`${API_BASE}/procurement/prs`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(pr),
     });
     if (res.ok) return await res.json();
@@ -238,7 +248,7 @@ export async function approvePRApi(prId: string, decision: string, comments?: st
   try {
     const res = await fetch(`${API_BASE}/procurement/prs/${encodeURIComponent(prId)}/approve`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ decision, comments }),
     });
     if (res.ok) return await res.json();
@@ -253,7 +263,7 @@ export async function approvePRApi(prId: string, decision: string, comments?: st
  */
 export async function fetchPurchaseOrdersFromApi(): Promise<PurchaseOrder[]> {
   try {
-    const res = await fetch(`${API_BASE}/procurement/pos`);
+    const res = await fetch(`${API_BASE}/procurement/pos`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -273,7 +283,7 @@ export async function createPOApi(prId: string, vendorId: string): Promise<any> 
   try {
     const res = await fetch(`${API_BASE}/procurement/pos`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ prId, vendorId }),
     });
     if (res.ok) return await res.json();
@@ -286,12 +296,12 @@ export async function createPOApi(prId: string, vendorId: string): Promise<any> 
 /**
  * Complete Purchase Order & induct new assets
  */
-export async function completePOApi(poId: string): Promise<any> {
+export async function completePOApi(poId: string, skipAutoInduct = false): Promise<any> {
   try {
     const res = await fetch(`${API_BASE}/procurement/pos/${encodeURIComponent(poId)}/complete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ completedBy: 'Store Officer' }),
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ completedBy: 'Store Officer', skipAutoInduct }),
     });
     if (res.ok) return await res.json();
   } catch (err) {
@@ -305,7 +315,7 @@ export async function completePOApi(poId: string): Promise<any> {
  */
 export async function fetchStockItemsFromApi(): Promise<StockItem[]> {
   try {
-    const res = await fetch(`${API_BASE}/spare-parts`);
+    const res = await fetch(`${API_BASE}/spare-parts`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
@@ -340,7 +350,7 @@ export async function createStockItemApi(item: Omit<StockItem, 'id' | 'status' |
   try {
     const res = await fetch(`${API_BASE}/spare-parts`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(item),
     });
     if (res.ok) return await res.json();
@@ -362,7 +372,7 @@ export async function restockStockItemApi(id: string, quantity: number, poNumber
   try {
     await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}/restock`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ quantity, poNumber, minThreshold }),
     });
   } catch (err) {
@@ -377,7 +387,7 @@ export async function issueStockItemApi(id: string, quantity: number, assetTag: 
   try {
     await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}/issue`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ quantity, assetTag, reason }),
     });
   } catch (err) {
@@ -390,7 +400,7 @@ export async function issueStockItemApi(id: string, quantity: number, assetTag: 
  */
 export async function fetchVendorsFromApi(): Promise<Vendor[]> {
   try {
-    const res = await fetch(`${API_BASE}/vendors`);
+    const res = await fetch(`${API_BASE}/vendors`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) return data;
@@ -408,7 +418,7 @@ export async function createVendorApi(vendor: Omit<Vendor, 'id'>): Promise<Vendo
   try {
     const res = await fetch(`${API_BASE}/vendors`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(vendor),
     });
     if (res.ok) return await res.json();
@@ -423,7 +433,7 @@ export async function createVendorApi(vendor: Omit<Vendor, 'id'>): Promise<Vendo
  */
 export async function fetchEmployeesFromApi(): Promise<Employee[]> {
   try {
-    const res = await fetch(`${API_BASE}/employees`);
+    const res = await fetch(`${API_BASE}/employees`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) return data;
@@ -441,7 +451,7 @@ export async function createEmployeeApi(employee: Omit<Employee, 'id' | 'assigne
   try {
     const res = await fetch(`${API_BASE}/employees`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(employee),
     });
     if (res.ok) return await res.json();
@@ -456,7 +466,7 @@ export async function createEmployeeApi(employee: Omit<Employee, 'id' | 'assigne
  */
 export async function fetchCategoriesFromApi(): Promise<ItemCategory[]> {
   try {
-    const res = await fetch(`${API_BASE}/categories`);
+    const res = await fetch(`${API_BASE}/categories`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) return data;
@@ -474,7 +484,7 @@ export async function createCategoryApi(category: ItemCategory): Promise<ItemCat
   try {
     const res = await fetch(`${API_BASE}/categories`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(category),
     });
     if (res.ok) return await res.json();
@@ -493,7 +503,7 @@ export async function requestChallengeApi(
   try {
     const res = await fetch(`${API_BASE}/auth/challenge`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ username }),
     });
     if (res.ok) {
@@ -525,7 +535,7 @@ export async function verifyLoginApi(
     if (!challengeToken.startsWith('local_')) {
       const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           challengeToken,
           username: currentUser.username,
@@ -560,4 +570,378 @@ export async function verifyLoginApi(
 
   // Graceful local verification fallback
   return verifyPartialPassword(currentUser, positions, submittedDigits);
+}
+
+/**
+ * Update Asset in .NET Backend API
+ */
+export async function updateAssetApi(id: string, updatedFields: Partial<Asset>): Promise<Asset | null> {
+  try {
+    const res = await fetch(`${API_BASE}/assets/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updatedFields),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not update asset in backend:', err);
+  }
+  return null;
+}
+
+/**
+ * Update Category in .NET Backend API
+ */
+export async function updateCategoryApi(code: string, category: ItemCategory): Promise<ItemCategory | null> {
+  try {
+    const res = await fetch(`${API_BASE}/categories/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(category),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not update category in backend:', err);
+  }
+  return null;
+}
+
+/**
+ * Update Employee in .NET Backend API
+ */
+export async function updateEmployeeApi(id: string, updatedFields: Partial<Employee>): Promise<Employee | null> {
+  try {
+    const res = await fetch(`${API_BASE}/employees/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updatedFields),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not update employee in backend:', err);
+  }
+  return null;
+}
+
+/**
+ * Fetch & Create Dynamic Departments
+ */
+export async function fetchDepartmentsFromApi(): Promise<string[]> {
+  try {
+    const res = await fetch(`${API_BASE}/departments`, { headers: getAuthHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch (err) {
+    console.info('[apiService] Departments endpoint offline, using default list.');
+  }
+  return [
+    'IT Infrastructure',
+    'IT Operations',
+    'Plant Operations',
+    'Electrical & Instrumentation',
+    'Mechanical Maintenance',
+    'Procurement & Supply Chain',
+    'Finance & Audit',
+    'Human Resources',
+  ];
+}
+
+export async function createDepartmentApi(name: string): Promise<string> {
+  try {
+    const res = await fetch(`${API_BASE}/departments`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ name }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.name || name;
+    }
+  } catch (err) {
+    console.warn('[apiService] Could not persist department in backend:', err);
+  }
+  return name;
+}
+
+/**
+ * Update Spare Part in .NET Backend API
+ */
+export async function updateStockItemApi(id: string, updatedFields: Partial<StockItem>): Promise<StockItem | null> {
+  try {
+    const res = await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updatedFields),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not update spare part in backend:', err);
+  }
+  return null;
+}
+
+/**
+ * Update Work Order in .NET Backend API
+ */
+export async function updateWorkOrderApi(id: string, updatedFields: Partial<WorkOrder>): Promise<WorkOrder | null> {
+  try {
+    const res = await fetch(`${API_BASE}/workorders/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updatedFields),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not update work order in backend:', err);
+  }
+  return null;
+}
+
+/**
+ * Update Pending Purchase Order in .NET Backend API
+ */
+export async function updatePurchaseOrderApi(id: string, updatedFields: Partial<PurchaseOrder>): Promise<PurchaseOrder | null> {
+  try {
+    const res = await fetch(`${API_BASE}/procurement/pos/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updatedFields),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not update PO in backend:', err);
+  }
+  return null;
+}
+
+/**
+ * Update Vendor in .NET Backend API
+ */
+export async function updateVendorApi(id: string, updatedFields: Partial<Vendor>): Promise<Vendor | null> {
+  try {
+    const res = await fetch(`${API_BASE}/vendors/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updatedFields),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not update vendor in backend:', err);
+  }
+  return null;
+}
+
+/**
+ * Fetch Audit Logs from .NET Backend API
+ */
+export async function fetchAuditLogsFromApi(
+  filters?: { entityId?: string; entityTypes?: string; action?: string; search?: string },
+  signal?: AbortSignal
+): Promise<AuditLog[]> {
+  try {
+    const params = new URLSearchParams();
+    if (filters?.entityId) params.set('entityId', filters.entityId);
+    if (filters?.entityTypes) params.set('entityTypes', filters.entityTypes);
+    if (filters?.action) params.set('action', filters.action);
+    if (filters?.search) params.set('search', filters.search);
+    const qs = params.toString();
+    const res = await fetch(`${API_BASE}/audit-logs${qs ? `?${qs}` : ''}`, {
+      headers: getAuthHeaders(),
+      signal,
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch (err) {
+    if ((err as Error)?.name !== 'AbortError') {
+      console.info('[apiService] Audit logs endpoint offline, using local records.');
+    }
+  }
+  return [];
+}
+
+/**
+ * Persist Audit Log entry to .NET Backend API
+ */
+export async function createAuditLogApi(log: Omit<AuditLog, 'id' | 'sequence' | 'timestampUtc' | 'previousHash' | 'recordHash'>): Promise<AuditLog | null> {
+  try {
+    const res = await fetch(`${API_BASE}/audit-logs`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(log),
+    });
+    if (res.ok) return await res.json();
+  } catch (err) {
+    console.warn('[apiService] Could not persist audit log to backend:', err);
+  }
+  return null;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
+export interface BulkImportError {
+  row: number;
+  field: string;
+  message: string;
+}
+
+export interface BulkImportResult {
+  importedCount: number;
+  skippedCount: number;
+  totalRows: number;
+  errors: BulkImportError[];
+  importedAssets?: Asset[];
+}
+
+export async function bulkImportAssetsApi(file: File): Promise<BulkImportResult> {
+  const formData = new FormData();
+  formData.append('file', file);
+
+  const token = localStorage.getItem('fccl_jwt_token');
+  const headers: Record<string, string> = {};
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch(`${API_BASE}/assets/import`, {
+    method: 'POST',
+    headers,
+    body: formData,
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Bulk import failed (${res.status})`) as Error & { importResult?: BulkImportResult };
+    if (Array.isArray(data.errors)) {
+      err.importResult = data as BulkImportResult;
+    }
+    throw err;
+  }
+  return data as BulkImportResult;
+}
+
+export interface ManagedUserRecord {
+  id: string;
+  username: string;
+  fullName: string;
+  role: string;
+  department: string;
+  plantId: string;
+  status: 'Active' | 'Inactive';
+  failedAttempts?: number;
+  lockedUntil?: string | null;
+  createdAt?: string;
+}
+
+export async function fetchUsersApi(
+  params?: { search?: string; role?: string; status?: string; page?: number; pageSize?: number },
+  signal?: AbortSignal
+): Promise<PaginatedResponse<ManagedUserRecord>> {
+  const qs = new URLSearchParams();
+  if (params?.search) qs.set('search', params.search);
+  if (params?.role && params.role !== 'all') qs.set('role', params.role);
+  if (params?.status && params.status !== 'all') qs.set('status', params.status);
+  qs.set('page', String(params?.page ?? 1));
+  qs.set('pageSize', String(params?.pageSize ?? 25));
+
+  const res = await fetch(`${API_BASE}/users?${qs.toString()}`, {
+    headers: getAuthHeaders(),
+    signal,
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch users (${res.status})`);
+  }
+  return await res.json();
+}
+
+export async function createUserApi(payload: {
+  username: string;
+  fullName: string;
+  role: string;
+  department: string;
+  plantId: string;
+  pin: string;
+  status?: 'Active' | 'Inactive';
+}): Promise<ManagedUserRecord> {
+  const res = await fetch(`${API_BASE}/users`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to create user.');
+  return data;
+}
+
+export async function updateUserApi(
+  id: string,
+  payload: {
+    fullName?: string;
+    role?: string;
+    department?: string;
+    plantId?: string;
+    status?: 'Active' | 'Inactive';
+    pin?: string;
+  }
+): Promise<ManagedUserRecord> {
+  const res = await fetch(`${API_BASE}/users/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update user.');
+  return data;
+}
+
+export async function updateUserStatusApi(
+  id: string,
+  status: 'Active' | 'Inactive',
+  unlock?: boolean
+): Promise<ManagedUserRecord> {
+  const res = await fetch(`${API_BASE}/users/${encodeURIComponent(id)}/status`, {
+    method: 'PATCH',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ status, unlock: !!unlock }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update user status.');
+  return data;
+}
+
+export interface NotificationDeliveryRecord {
+  id: string;
+  eventType: string;
+  channel: string;
+  target: string;
+  status: string;
+  detail: string;
+  timestampUtc: string;
+}
+
+export async function fetchNotificationLogsApi(signal?: AbortSignal): Promise<NotificationDeliveryRecord[]> {
+  try {
+    const res = await fetch(`${API_BASE}/users/notifications`, {
+      headers: getAuthHeaders(),
+      signal,
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) return data;
+    }
+  } catch (err) {
+    if ((err as Error)?.name !== 'AbortError') {
+      console.info('[apiService] Notifications log endpoint unavailable.');
+    }
+  }
+  return [];
 }
