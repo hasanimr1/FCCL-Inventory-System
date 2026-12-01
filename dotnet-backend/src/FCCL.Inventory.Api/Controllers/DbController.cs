@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -10,45 +8,18 @@ namespace FCCL.Inventory.Api.Controllers;
 [Authorize]
 public class DbController : ControllerBase
 {
-    private readonly JsonDatabaseService _db;
-
-    public DbController(JsonDatabaseService db)
-    {
-        _db = db;
-    }
-
-    private static void SanitizeUsers(JsonArray? users)
-    {
-        if (users == null) return;
-        foreach (var node in users)
-        {
-            if (node is JsonObject user)
-            {
-                user.Remove("salt");
-                user.Remove("digitHashes");
-            }
-        }
-    }
+    // JsonDatabaseService and legacy file-based access removed.
+    // The database is now fully managed by Entity Framework Core.
 
     [HttpGet]
     public IActionResult GetFullDatabase()
     {
-        var db = _db.GetFullDatabase();
-        if (db.TryGetPropertyValue("users", out var usersNode) && usersNode is JsonArray usersArr)
-        {
-            SanitizeUsers(usersArr);
-        }
-        return Ok(db);
+        return Ok(new { message = "Database is managed by Entity Framework Core. Direct JSON access is disabled." });
     }
 
     [HttpGet("{collectionName}")]
     public IActionResult GetCollection(string collectionName)
     {
-        var col = _db.GetCollection(collectionName);
-        if (string.Equals(collectionName, "users", StringComparison.OrdinalIgnoreCase))
-        {
-            SanitizeUsers(col);
-        }
-        return Ok(col);
+        return Ok(new { message = $"Access to '{collectionName}' via JSON service is disabled." });
     }
 }

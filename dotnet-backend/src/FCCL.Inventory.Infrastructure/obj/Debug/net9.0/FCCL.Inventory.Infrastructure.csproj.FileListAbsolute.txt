@@ -1,21 +1,3 @@
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.deps.json
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.runtimeconfig.json
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.dll
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.pdb
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Domain.dll
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Domain.pdb
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.csproj.AssemblyReference.cache
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.GeneratedMSBuildEditorConfig.editorconfig
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.AssemblyInfoInputs.cache
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.AssemblyInfo.cs
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.csproj.CoreCompileInputs.cache
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inv.E6EC62A3.Up2Date
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.dll
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\refint\FCCL.Inventory.Infrastructure.dll
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.pdb
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.genruntimeconfig.cache
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\ref\FCCL.Inventory.Infrastructure.dll
-D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.sourcelink.json
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.deps.json
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.runtimeconfig.json
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.dll
@@ -34,3 +16,21 @@ C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-b
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.pdb
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.genruntimeconfig.cache
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\ref\FCCL.Inventory.Infrastructure.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.deps.json
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.runtimeconfig.json
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.pdb
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Domain.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Domain.pdb
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.csproj.AssemblyReference.cache
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.GeneratedMSBuildEditorConfig.editorconfig
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.AssemblyInfoInputs.cache
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.AssemblyInfo.cs
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.csproj.CoreCompileInputs.cache
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.sourcelink.json
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inv.E6EC62A3.Up2Date
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\refint\FCCL.Inventory.Infrastructure.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.pdb
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\FCCL.Inventory.Infrastructure.genruntimeconfig.cache
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\obj\Debug\net9.0\ref\FCCL.Inventory.Infrastructure.dll

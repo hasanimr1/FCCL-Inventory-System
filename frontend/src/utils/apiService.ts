@@ -56,7 +56,7 @@ export async function checkBackendHealth(): Promise<BackendStatus> {
         connected: true,
         dotnetBackend: true,
         mockBackend: false,
-        message: 'Connected to .NET 9 Core Engine (Port 5140) • db.json File Persistence Active',
+        message: 'Connected to .NET 9 Core Engine (Port 5140) • MySQL Persistence Active',
       };
     }
   } catch (err) {
@@ -101,7 +101,7 @@ export async function fetchAssetsFromApi(): Promise<Asset[]> {
 }
 
 /**
- * Create Asset in .NET Backend API & db.json
+ * Create Asset in .NET Backend API
  */
 export async function createAssetApi(newAsset: Omit<Asset, 'id' | 'liveStatus'>): Promise<Asset> {
   try {
@@ -124,7 +124,7 @@ export async function createAssetApi(newAsset: Omit<Asset, 'id' | 'liveStatus'>)
 }
 
 /**
- * Issue Asset to Employee in .NET Backend API & db.json
+ * Issue Asset to Employee in .NET Backend API
  */
 export async function issueAssetApi(assetId: string, employeeId: string, notes?: string): Promise<any> {
   try {

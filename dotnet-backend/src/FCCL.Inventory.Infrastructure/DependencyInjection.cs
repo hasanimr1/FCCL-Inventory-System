@@ -20,7 +20,7 @@ public static class DependencyInjection
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddDefaultTokenProviders();
 
-        services.AddSingleton<JsonDatabaseService>();
+        // services.AddSingleton<JsonDatabaseService>();
         services.AddSingleton<INotificationService, NotificationService>();
         services.AddScoped<IBulkImportService, BulkImportService>();
 
