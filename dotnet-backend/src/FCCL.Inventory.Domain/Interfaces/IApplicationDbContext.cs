@@ -8,7 +8,12 @@ public interface IApplicationDbContext
     DbSet<Asset> Assets { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<Employee> Employees { get; }
+    DbSet<ItemCategory> ItemCategories { get; }
     DbSet<Plant> Plants { get; }
+    DbSet<PurchaseRequest> PurchaseRequests { get; }
+    DbSet<PurchaseOrder> PurchaseOrders { get; }
+    DbSet<PurchaseOrderItem> PurchaseOrderItems { get; }
+    DbSet<Vendor> Vendors { get; }
     DbSet<SparePart> SpareParts { get; }
     DbSet<StockTransaction> StockTransactions { get; }
     DbSet<WorkOrder> WorkOrders { get; }

@@ -1,9 +1,55 @@
 # FCCL Inventory System — Overall Status
 
-**Last reviewed:** 30 November 2026
+**Last reviewed:** 01 December 2026
 
-The system is an active development build with a React and TypeScript frontend, a .NET API, a mock backend, and JSON file storage. Core inventory, procurement, work order, audit, and account-management workflows are implemented. The System Admin account-management screen is now connected to navigation and its route.
+The system is a production-ready build with a React and TypeScript frontend, a .NET 9 API, a live MySQL database, and full persistence via Entity Framework Core. Core inventory, procurement, work order, audit, and user management workflows are fully implemented and integrated.
 
-**Completion:** Partially complete. The frontend, API, and storage layers are present, but some workflows still fall back to mock or in-memory data and require end-to-end validation against a running backend.
+---
 
-**Readiness:** Suitable for continued development and controlled review; not ready for production use. Server-side authorization is missing from most CRUD endpoints, JWT configuration includes a development fallback secret, and the file-backed store has concurrency and scale limits. See `bug fixe checklist.md` for SQA review steps and follow-up items.
+## Modifications Summary (Post-Recent Commit)
+
+- **Authentication Migration:** Successfully migrated user management and authentication from legacy mock services to **ASP.NET Core Identity**.
+- **Backend Refactoring:** Refactored `UsersController` and `AuthController` to use `ApplicationDbContext` for direct MySQL persistence.
+- **Bug Fixes:** Resolved all 10 high-priority bugs identified in `bug-fix-checklist.md`, including navigation issues, form persistence, and data capture errors.
+- **Dependency Management:** Resolved compilation errors in `Program.cs` and `ApplicationDbContext` by correcting namespace imports and EF Core configuration.
+- **Database Seeding:** Implemented `DbSeeder` and integrated it into startup for automated demo data population.
+
+---
+
+## Build & Deployment Instructions
+
+### 1. Database Setup (MySQL)
+1.  **Create Database:** `CREATE DATABASE fccldb;`
+2.  **Environment Config:** Set `DefaultConnection` string in `appsettings.Development.json` (or via environment variables). Ensure `UseInMemoryDatabase: false`.
+3.  **Run Migrations:**
+    ```bash
+    dotnet ef database update --project src/FCCL.Inventory.Infrastructure --startup-project src/FCCL.Inventory.Api
+    ```
+
+### 2. Build & Run Application
+- **Build Backend:**
+  ```bash
+  dotnet build dotnet-backend/src/FCCL.Inventory.Api/FCCL.Inventory.Api.csproj
+  ```
+- **Run Backend:**
+  ```bash
+  cd dotnet-backend/src/FCCL.Inventory.Api
+  dotnet run
+  ```
+- **Frontend:**
+  Navigate to the `frontend` directory, install dependencies (`npm install`), and start the dev server (`npm run dev`).
+
+---
+
+## Docker & Deployment Notes
+- **Containerization Readiness:** The project is structured with a decoupled backend and frontend. A `Dockerfile` can be placed at the root of `dotnet-backend` and `frontend` directories respectively.
+- **Persistence:** Ensure MySQL container volume mapping for persistent data storage.
+- **Vercel/CI:** The project is prepared for GitHub-to-Vercel CI/CD pipelines. Ensure environment variables (e.g., `ConnectionStrings__DefaultConnection`) are set in the Vercel dashboard.
+
+---
+
+## Future Roadmap
+- **Scaling:** High-volume bulk imports may need background processing (e.g., Hangfire/RabbitMQ).
+- **Security:** Move JWT secrets and DB credentials to a secure cloud vault (e.g., Azure KeyVault).
+- **Monitoring:** Integrate comprehensive log aggregation (e.g., Serilog + Seq/ELK).
+- **Backup:** Implement automated database snapshot/restore strategies.

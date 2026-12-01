@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("FCCL.Inventory.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+42956ecd475dad044698fce714bff4802ff177a1")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f24693bd732350a81bcca0d24bb76e1804c3788d")]
 [assembly: System.Reflection.AssemblyProductAttribute("FCCL.Inventory.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FCCL.Inventory.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

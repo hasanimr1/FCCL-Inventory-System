@@ -1,6 +1,9 @@
-using System.Text.Json.Nodes;
-using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Domain.Interfaces;
+using FCCL.Inventory.Infrastructure.Services;
+using System.Text.Json.Nodes;
 
 namespace FCCL.Inventory.Api.Controllers;
 
@@ -8,221 +11,153 @@ namespace FCCL.Inventory.Api.Controllers;
 [Route("api/spare-parts")]
 public class SparePartsController : ControllerBase
 {
-    private readonly JsonDatabaseService _db;
+    private readonly IApplicationDbContext _db;
+    private readonly ICurrentUser _currentUser;
 
-    public SparePartsController(JsonDatabaseService db)
+    public SparePartsController(IApplicationDbContext db, ICurrentUser currentUser)
     {
         _db = db;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
-    public IActionResult GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var items = _db.GetCollection("stockItems");
-        return Ok(JsonDatabaseService.Paginate(items, page, pageSize));
+        var query = _db.SpareParts.AsQueryable();
+
+        var totalCount = await query.CountAsync();
+
+        var pageNum = page ?? 1;
+        var pSize = pageSize ?? 20;
+
+        var parts = await query
+            .Skip((pageNum - 1) * pSize)
+            .Take(pSize)
+            .ToListAsync();
+
+        return Ok(new {
+            TotalCount = totalCount,
+            SpareParts = parts
+        });
     }
 
     [HttpGet("{id}")]
-    public IActionResult GetById(string id)
+    public async Task<IActionResult> GetById(string id)
     {
-        var item = _db.GetItem("stockItems", s =>
-            string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        SparePart? part = null;
+        if (int.TryParse(id, out int intId))
+        {
+            part = await _db.SpareParts.FirstOrDefaultAsync(s => s.Id == intId);
+        }
 
-        if (item == null)
+        if (part == null)
+        {
+            part = await _db.SpareParts.FirstOrDefaultAsync(s => s.SKU == id);
+        }
+
+        if (part == null)
         {
             return NotFound(new { error = $"Spare part with id or SKU '{id}' not found." });
         }
 
-        return Ok(item);
+        return Ok(part);
     }
 
     [HttpPost]
-    public IActionResult Create([FromBody] JsonObject part)
+    public async Task<IActionResult> Create([FromBody] SparePart part)
     {
-        string? name = part["name"]?.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(part.Name))
         {
             return BadRequest(new { error = "Spare part name is required." });
         }
 
-        int current = 0;
-        if (part["currentStock"] != null && (!JsonDatabaseService.TryGetInt(part["currentStock"], out current) || current < 0))
+        _db.SpareParts.Add(part);
+        await _db.SaveChangesAsync();
+
+        _db.AuditLogs.Add(new AuditLog
         {
-            return BadRequest(new { error = "currentStock must be a non-negative integer." });
-        }
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Registered Spare Part",
+            EntityType = "SparePart",
+            EntityId = part.Id,
+            PlantId = part.PlantId,
+            ChangeSummary = $"Registered spare part {part.Name} ({part.SKU})"
+        });
+        await _db.SaveChangesAsync();
 
-        int min = 3;
-        if (part["minThreshold"] != null && (!JsonDatabaseService.TryGetInt(part["minThreshold"], out min) || min < 0))
-        {
-            return BadRequest(new { error = "minThreshold must be a non-negative integer." });
-        }
-
-        int reorder = 5;
-        if (part["reorderPoint"] != null && (!JsonDatabaseService.TryGetInt(part["reorderPoint"], out reorder) || reorder < 0))
-        {
-            return BadRequest(new { error = "reorderPoint must be a non-negative integer." });
-        }
-
-        if (part["id"] == null || string.IsNullOrWhiteSpace(part["id"]?.ToString()))
-        {
-            part["id"] = _db.GenerateUniqueId("stk");
-        }
-
-        if (part["lastRestocked"] == null)
-        {
-            part["lastRestocked"] = DateTime.UtcNow.ToString("yyyy-MM-dd");
-        }
-
-        part["status"] = current <= min ? "Critical" : (current <= reorder ? "Low Stock" : "Optimal");
-
-        var added = _db.AddItem("stockItems", part);
-        string sku = added["sku"]?.ToString() ?? added["id"]?.ToString() ?? "";
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            "Registered Spare Part",
-            "StockItem",
-            sku,
-            $"Registered spare part {name} ({sku}), initial stock: {current}");
-        return StatusCode(StatusCodes.Status201Created, added);
+        return CreatedAtAction(nameof(GetById), new { id = part.Id }, part);
     }
 
     [HttpPut("{id}")]
-    public IActionResult Update(string id, [FromBody] JsonObject updatedFields)
+    public async Task<IActionResult> Update(string id, [FromBody] SparePart updatedPart)
     {
-        bool success = _db.UpdateItem("stockItems",
-            s => string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase),
-            existing =>
-            {
-                foreach (var kvp in updatedFields)
-                {
-                    if (kvp.Key.Equals("id", StringComparison.OrdinalIgnoreCase)) continue;
-                    existing[kvp.Key] = kvp.Value != null ? JsonNode.Parse(kvp.Value.ToJsonString()) : null;
-                }
-            });
+        SparePart? existingPart = null;
+        if (int.TryParse(id, out int intId))
+        {
+            existingPart = await _db.SpareParts.FirstOrDefaultAsync(s => s.Id == intId);
+        }
 
-        if (!success)
+        if (existingPart == null)
+        {
+            existingPart = await _db.SpareParts.FirstOrDefaultAsync(s => s.SKU == id);
+        }
+
+        if (existingPart == null)
         {
             return NotFound(new { error = $"Spare part '{id}' not found." });
         }
 
-        var part = _db.GetItem("stockItems",
-            s => string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        // Apply updates
+        existingPart.Name = updatedPart.Name;
+        existingPart.SKU = updatedPart.SKU;
+        existingPart.Category = updatedPart.Category;
+        existingPart.CurrentQuantity = updatedPart.CurrentQuantity;
+        existingPart.MinimumThreshold = updatedPart.MinimumThreshold;
+        existingPart.UnitPrice = updatedPart.UnitPrice;
+        existingPart.ShelfLocation = updatedPart.ShelfLocation;
 
-        string sku = part?["sku"]?.ToString() ?? id;
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            "Updated Spare Part",
-            "StockItem",
-            sku,
-            $"Updated spare part {part?["name"]?.ToString() ?? sku} ({sku})");
-        return Ok(part);
+        await _db.SaveChangesAsync();
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Updated Spare Part",
+            EntityType = "SparePart",
+            EntityId = existingPart.Id,
+            PlantId = existingPart.PlantId,
+            ChangeSummary = $"Updated spare part {existingPart.Name} ({existingPart.SKU})"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(existingPart);
     }
 
     [HttpDelete("{id}")]
-    public IActionResult Delete(string id)
+    public async Task<IActionResult> Delete(string id)
     {
-        bool deleted = _db.DeleteItem("stockItems", s =>
-            string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
-        if (!deleted)
+        SparePart? part = null;
+        if (int.TryParse(id, out int intId))
+        {
+            part = await _db.SpareParts.FirstOrDefaultAsync(s => s.Id == intId);
+        }
+
+        if (part == null)
+        {
+            part = await _db.SpareParts.FirstOrDefaultAsync(s => s.SKU == id);
+        }
+
+        if (part == null)
         {
             return NotFound(new { error = $"Spare part '{id}' not found." });
         }
+
+        _db.SpareParts.Remove(part);
+        await _db.SaveChangesAsync();
+
         return NoContent();
-    }
-
-    [HttpPost("{id}/restock")]
-    public IActionResult Restock(string id, [FromBody] JsonObject request)
-    {
-        if (!JsonDatabaseService.TryGetInt(request["quantity"], out int quantity) || quantity <= 0)
-        {
-            return BadRequest(new { error = "quantity must be a positive integer." });
-        }
-
-        int? newThreshold = null;
-        if (request["minThreshold"] != null)
-        {
-            if (!JsonDatabaseService.TryGetInt(request["minThreshold"], out int parsedThresh) || parsedThresh < 0)
-            {
-                return BadRequest(new { error = "minThreshold must be a non-negative integer." });
-            }
-            newThreshold = parsedThresh;
-        }
-
-        bool updated = _db.UpdateItem("stockItems",
-            s => string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase),
-            item =>
-            {
-                JsonDatabaseService.TryGetInt(item["currentStock"], out int current);
-                int min = newThreshold ?? (JsonDatabaseService.TryGetInt(item["minThreshold"], out int m) ? m : 3);
-                int reorder = JsonDatabaseService.TryGetInt(item["reorderPoint"], out int r) ? r : 5;
-
-                int updatedStock = current + quantity;
-                item["currentStock"] = updatedStock;
-                if (newThreshold.HasValue) item["minThreshold"] = newThreshold.Value;
-                item["status"] = updatedStock <= min ? "Critical" : (updatedStock <= reorder ? "Low Stock" : "Optimal");
-                item["lastRestocked"] = DateTime.UtcNow.ToString("yyyy-MM-dd");
-            });
-
-        if (!updated)
-        {
-            return NotFound(new { error = $"Spare part '{id}' not found." });
-        }
-
-        var part = _db.GetItem("stockItems",
-            s => string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
-
-        return Ok(part);
-    }
-
-    [HttpPost("{id}/issue")]
-    public IActionResult Issue(string id, [FromBody] JsonObject request)
-    {
-        int quantity = 1;
-        if (request["quantity"] != null && (!JsonDatabaseService.TryGetInt(request["quantity"], out quantity) || quantity <= 0))
-        {
-            return BadRequest(new { error = "quantity must be a positive integer." });
-        }
-
-        var existingItem = _db.GetItem("stockItems",
-            s => string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
-        if (existingItem == null)
-        {
-            return NotFound(new { error = $"Spare part '{id}' not found." });
-        }
-
-        JsonDatabaseService.TryGetInt(existingItem["currentStock"], out int existingStock);
-        if (quantity > existingStock)
-        {
-            return BadRequest(new { error = $"Insufficient stock. Requested {quantity}, available {existingStock}." });
-        }
-
-        _db.UpdateItem("stockItems",
-            s => string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase),
-            item =>
-            {
-                JsonDatabaseService.TryGetInt(item["currentStock"], out int current);
-                int min = JsonDatabaseService.TryGetInt(item["minThreshold"], out int m) ? m : 3;
-                int reorder = JsonDatabaseService.TryGetInt(item["reorderPoint"], out int r) ? r : 5;
-
-                int updatedStock = Math.Max(0, current - quantity);
-                item["currentStock"] = updatedStock;
-                item["status"] = updatedStock <= min ? "Critical" : (updatedStock <= reorder ? "Low Stock" : "Optimal");
-            });
-
-        var part = _db.GetItem("stockItems",
-            s => string.Equals(s["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(s["sku"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
-
-        return Ok(part);
     }
 }

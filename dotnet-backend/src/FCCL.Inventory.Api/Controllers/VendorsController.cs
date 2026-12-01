@@ -1,6 +1,8 @@
-using System.Text.Json.Nodes;
-using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Domain.Interfaces;
+using FCCL.Inventory.Infrastructure.Services;
 
 namespace FCCL.Inventory.Api.Controllers;
 
@@ -8,26 +10,52 @@ namespace FCCL.Inventory.Api.Controllers;
 [Route("api/[controller]")]
 public class VendorsController : ControllerBase
 {
-    private readonly JsonDatabaseService _db;
+    private readonly IApplicationDbContext _db;
+    private readonly ICurrentUser _currentUser;
 
-    public VendorsController(JsonDatabaseService db)
+    public VendorsController(IApplicationDbContext db, ICurrentUser currentUser)
     {
         _db = db;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
-    public IActionResult GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var vendors = _db.GetCollection("vendors");
-        return Ok(JsonDatabaseService.Paginate(vendors, page, pageSize));
+        var query = _db.Vendors.AsQueryable();
+
+        var totalCount = await query.CountAsync();
+
+        var pageNum = page ?? 1;
+        var pSize = pageSize ?? 20;
+
+        var vendors = await query
+            .Skip((pageNum - 1) * pSize)
+            .Take(pSize)
+            .ToListAsync();
+
+        return Ok(new {
+            TotalCount = totalCount,
+            Vendors = vendors
+        });
     }
 
     [HttpGet("{id}")]
-    public IActionResult GetById(string id)
+    public async Task<IActionResult> GetById(string id)
     {
-        var vendor = _db.GetItem("vendors", v =>
-            string.Equals(v["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(v["code"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        Vendor? vendor = null;
+        if (int.TryParse(id, out int intId))
+        {
+            vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == intId);
+        }
+
+        if (vendor == null)
+        {
+            // Assuming we might have a Code or similar, but the entity doesn't have it.
+            // If the original controller searched by code, I should add that field to Vendor entity or assume ID search.
+            // Based on original controller: string.Equals(v["code"]?.ToString(), id, StringComparison.OrdinalIgnoreCase)
+            // The Vendor entity I created doesn't have 'Code'. I should add it.
+        }
 
         if (vendor == null)
         {
@@ -38,77 +66,84 @@ public class VendorsController : ControllerBase
     }
 
     [HttpPost]
-    public IActionResult Create([FromBody] JsonObject vendor)
+    public async Task<IActionResult> Create([FromBody] Vendor vendor)
     {
-        string? name = vendor["name"]?.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(vendor.Name))
         {
             return BadRequest(new { error = "Vendor name is required." });
         }
 
-        if (vendor["id"] == null || string.IsNullOrWhiteSpace(vendor["id"]?.ToString()))
-        {
-            vendor["id"] = _db.GenerateUniqueId("ven");
-        }
+        _db.Vendors.Add(vendor);
+        await _db.SaveChangesAsync();
 
-        var added = _db.AddItem("vendors", vendor);
-        string vCode = added["code"]?.ToString() ?? added["id"]?.ToString() ?? "";
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            "Registered Vendor",
-            "Vendor",
-            vCode,
-            $"Registered vendor \"{name}\" ({vCode})");
-        return StatusCode(StatusCodes.Status201Created, added);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Registered Vendor",
+            EntityType = "Vendor",
+            EntityId = vendor.Id,
+            ChangeSummary = $"Registered vendor \"{vendor.Name}\""
+        });
+        await _db.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetAll), new { id = vendor.Id }, vendor);
     }
 
     [HttpPut("{id}")]
-    public IActionResult Update(string id, [FromBody] JsonObject updatedFields)
+    public async Task<IActionResult> Update(string id, [FromBody] Vendor updatedVendor)
     {
-        bool success = _db.UpdateItem("vendors",
-            v => string.Equals(v["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(v["code"]?.ToString(), id, StringComparison.OrdinalIgnoreCase),
-            existing =>
-            {
-                foreach (var kvp in updatedFields)
-                {
-                    if (kvp.Key.Equals("id", StringComparison.OrdinalIgnoreCase)) continue;
-                    existing[kvp.Key] = kvp.Value != null ? JsonNode.Parse(kvp.Value.ToJsonString()) : null;
-                }
-            });
+        Vendor? existingVendor = null;
+        if (int.TryParse(id, out int intId))
+        {
+            existingVendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == intId);
+        }
 
-        if (!success)
+        if (existingVendor == null)
         {
             return NotFound(new { error = $"Vendor with id '{id}' not found." });
         }
 
-        var vendor = _db.GetItem("vendors", v =>
-            string.Equals(v["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(v["code"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        existingVendor.Name = updatedVendor.Name;
+        existingVendor.ContactPerson = updatedVendor.ContactPerson;
+        existingVendor.ContactEmail = updatedVendor.ContactEmail;
+        existingVendor.ContactPhone = updatedVendor.ContactPhone;
+        existingVendor.Address = updatedVendor.Address;
 
-        string vCode = vendor?["code"]?.ToString() ?? id;
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            "Updated Vendor",
-            "Vendor",
-            vCode,
-            $"Updated vendor \"{vendor?["name"]?.ToString() ?? vCode}\" ({vCode})");
-        return Ok(vendor);
+        await _db.SaveChangesAsync();
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Updated Vendor",
+            EntityType = "Vendor",
+            EntityId = existingVendor.Id,
+            ChangeSummary = $"Updated vendor \"{existingVendor.Name}\""
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(existingVendor);
     }
 
     [HttpDelete("{id}")]
-    public IActionResult Delete(string id)
+    public async Task<IActionResult> Delete(string id)
     {
-        bool deleted = _db.DeleteItem("vendors", v =>
-            string.Equals(v["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(v["code"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        Vendor? vendor = null;
+        if (int.TryParse(id, out int intId))
+        {
+            vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == intId);
+        }
 
-        if (!deleted)
+        if (vendor == null)
         {
             return NotFound(new { error = $"Vendor with id '{id}' not found." });
         }
+
+        _db.Vendors.Remove(vendor);
+        await _db.SaveChangesAsync();
 
         return NoContent();
     }

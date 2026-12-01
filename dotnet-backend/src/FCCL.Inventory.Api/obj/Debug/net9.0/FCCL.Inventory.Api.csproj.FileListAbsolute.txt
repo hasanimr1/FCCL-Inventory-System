@@ -357,3 +357,5 @@ C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-b
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Api\obj\Debug\net9.0\FCCL.Inventory.Api.pdb
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Api\obj\Debug\net9.0\FCCL.Inventory.Api.genruntimeconfig.cache
 C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Api\obj\Debug\net9.0\ref\FCCL.Inventory.Api.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\bin\Debug\net9.0\MySqlConnector.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\bin\Debug\net9.0\Pomelo.EntityFrameworkCore.MySql.dll

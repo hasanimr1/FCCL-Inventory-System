@@ -1,7 +1,9 @@
 using FCCL.Inventory.Application;
+using FCCL.Inventory.Domain.Entities;
 using FCCL.Inventory.Infrastructure;
 using FCCL.Inventory.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 
@@ -53,8 +55,11 @@ var app = builder.Build();
 // Seed initial in-memory or database data
 using (var scope = app.Services.CreateScope())
 {
-    var context = scope.ServiceProvider.GetRequiredService<FCCLDbContext>();
-    DbInitializer.Seed(context);
+    var services = scope.ServiceProvider;
+    var context = services.GetRequiredService<ApplicationDbContext>();
+    var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
+    var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+    await DbSeeder.SeedAsync(context, userManager, roleManager);
 }
 
 // Configure the HTTP request pipeline.

@@ -1,0 +1,17 @@
+  Determining projects to restore...
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894 [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+  All projects are up-to-date for restore.
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894
+  FCCL.Inventory.Domain -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\bin\Debug\net9.0\FCCL.Inventory.Domain.dll
+  FCCL.Inventory.Infrastructure -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.dll
+  FCCL.Inventory.Application -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Application.dll
+  FCCL.Inventory.Api -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\bin\Debug\net9.0\FCCL.Inventory.Api.dll
+
+Build succeeded.
+
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894 [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894
+    2 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:04.73

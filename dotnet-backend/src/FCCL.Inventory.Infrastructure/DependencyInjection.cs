@@ -1,6 +1,8 @@
+using FCCL.Inventory.Domain.Entities;
 using FCCL.Inventory.Domain.Interfaces;
 using FCCL.Inventory.Infrastructure.Persistence;
 using FCCL.Inventory.Infrastructure.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,8 +15,14 @@ public static class DependencyInjection
     {
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();
+
+        services.AddIdentity<ApplicationUser, IdentityRole>()
+            .AddEntityFrameworkStores<ApplicationDbContext>()
+            .AddDefaultTokenProviders();
+
         services.AddSingleton<JsonDatabaseService>();
         services.AddSingleton<INotificationService, NotificationService>();
+        services.AddScoped<IBulkImportService, BulkImportService>();
 
         bool useInMemory = configuration.GetValue<bool>("UseInMemoryDatabase", true);
         string? connectionString = configuration.GetConnectionString("DefaultConnection");
@@ -29,14 +37,17 @@ public static class DependencyInjection
         }
         else
         {
+            var serverVersion = new MySqlServerVersion(new Version(8, 0, 31)); // Assuming MySQL 8
+
             services.AddDbContext<ApplicationDbContext>(options =>
-                options.UseSqlServer(
+                options.UseMySql(
                     connectionString,
+                    serverVersion,
                     b => b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName)));
 
             // Maintain compatibility with any classes still using FCCLDbContext directly
             services.AddDbContext<FCCLDbContext>(options =>
-                options.UseSqlServer(connectionString));
+                options.UseMySql(connectionString, serverVersion));
         }
 
         services.AddScoped<IApplicationDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>());

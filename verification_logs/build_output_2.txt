@@ -1,0 +1,22 @@
+  Determining projects to restore...
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894 [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+  Restored D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\FCCL.Inventory.Application.csproj (in 15.14 sec).
+  Restored D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\FCCL.Inventory.Infrastructure.csproj (in 15.17 sec).
+  Restored D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj (in 15.17 sec).
+  Restored D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj (in 15.14 sec).
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894
+  FCCL.Inventory.Domain -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\bin\Debug\net9.0\FCCL.Inventory.Domain.dll
+  FCCL.Inventory.Application -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Application.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\Persistence\ApplicationDbContext.cs(53,129): error CS1503: Argument 1: cannot convert from 'int' to 'System.Guid' [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\FCCL.Inventory.Infrastructure.csproj]
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\Persistence\ApplicationDbContext.cs(54,127): error CS1503: Argument 1: cannot convert from 'int' to 'System.Guid' [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\FCCL.Inventory.Infrastructure.csproj]
+
+Build FAILED.
+
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894 [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\Persistence\ApplicationDbContext.cs(53,129): error CS1503: Argument 1: cannot convert from 'int' to 'System.Guid' [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\FCCL.Inventory.Infrastructure.csproj]
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\Persistence\ApplicationDbContext.cs(54,127): error CS1503: Argument 1: cannot convert from 'int' to 'System.Guid' [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\FCCL.Inventory.Infrastructure.csproj]
+    2 Warning(s)
+    2 Error(s)
+
+Time Elapsed 00:00:22.49

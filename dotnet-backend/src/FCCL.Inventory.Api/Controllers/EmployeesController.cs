@@ -1,6 +1,9 @@
-using System.Text.Json.Nodes;
-using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Domain.Interfaces;
+using FCCL.Inventory.Infrastructure.Services;
+using System.Text.Json.Nodes;
 
 namespace FCCL.Inventory.Api.Controllers;
 
@@ -8,26 +11,49 @@ namespace FCCL.Inventory.Api.Controllers;
 [Route("api/[controller]")]
 public class EmployeesController : ControllerBase
 {
-    private readonly JsonDatabaseService _db;
+    private readonly IApplicationDbContext _db;
+    private readonly ICurrentUser _currentUser;
 
-    public EmployeesController(JsonDatabaseService db)
+    public EmployeesController(IApplicationDbContext db, ICurrentUser currentUser)
     {
         _db = db;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
-    public IActionResult GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var employees = _db.GetCollection("employees");
-        return Ok(JsonDatabaseService.Paginate(employees, page, pageSize));
+        var query = _db.Employees.AsQueryable();
+
+        var totalCount = await query.CountAsync();
+
+        var pageNum = page ?? 1;
+        var pSize = pageSize ?? 20;
+
+        var employees = await query
+            .Skip((pageNum - 1) * pSize)
+            .Take(pSize)
+            .ToListAsync();
+
+        return Ok(new {
+            TotalCount = totalCount,
+            Employees = employees
+        });
     }
 
     [HttpGet("{id}")]
-    public IActionResult GetById(string id)
+    public async Task<IActionResult> GetById(string id)
     {
-        var employee = _db.GetItem("employees", e =>
-            string.Equals(e["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(e["employeeNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        Employee? employee = null;
+        if (int.TryParse(id, out int intId))
+        {
+            employee = await _db.Employees.FirstOrDefaultAsync(e => e.Id == intId);
+        }
+
+        if (employee == null)
+        {
+            employee = await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeNumber == id);
+        }
 
         if (employee == null)
         {
@@ -38,145 +64,97 @@ public class EmployeesController : ControllerBase
     }
 
     [HttpPost]
-    public IActionResult Create([FromBody] JsonObject employee)
+    public async Task<IActionResult> Create([FromBody] Employee employee)
     {
-        string? name = employee["name"]?.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(employee.Name))
         {
             return BadRequest(new { error = "Employee name is required." });
         }
 
-        if (employee["id"] == null || string.IsNullOrWhiteSpace(employee["id"]?.ToString()))
-        {
-            employee["id"] = _db.GenerateUniqueId("emp");
-        }
+        _db.Employees.Add(employee);
+        await _db.SaveChangesAsync();
 
-        if (employee["assignedAssetTags"] == null)
+        _db.AuditLogs.Add(new AuditLog
         {
-            employee["assignedAssetTags"] = new JsonArray();
-        }
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Registered Employee",
+            EntityType = "Employee",
+            EntityId = employee.Id,
+            PlantId = employee.PlantId,
+            ChangeSummary = $"Registered employee {employee.Name} ({employee.EmployeeNumber}) in {employee.Department}"
+        });
+        await _db.SaveChangesAsync();
 
-        var added = _db.AddItem("employees", employee);
-        string empNum = added["employeeNumber"]?.ToString() ?? added["id"]?.ToString() ?? "";
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            "Registered Employee",
-            "Employee",
-            empNum,
-            $"Registered employee {name} ({empNum}) in {added["department"]?.ToString() ?? "N/A"}");
-        return StatusCode(StatusCodes.Status201Created, added);
+        return CreatedAtAction(nameof(GetById), new { id = employee.Id }, employee);
     }
 
     [HttpPut("{id}")]
-    public IActionResult Update(string id, [FromBody] JsonObject updatedFields)
+    public async Task<IActionResult> Update(string id, [FromBody] Employee updatedEmployee)
     {
-        bool success = _db.UpdateItem("employees",
-            e => string.Equals(e["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(e["employeeNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase),
-            existing =>
-            {
-                foreach (var kvp in updatedFields)
-                {
-                    if (kvp.Key.Equals("id", StringComparison.OrdinalIgnoreCase)) continue;
-                    existing[kvp.Key] = kvp.Value != null ? JsonNode.Parse(kvp.Value.ToJsonString()) : null;
-                }
-            });
+        Employee? existingEmployee = null;
+        if (int.TryParse(id, out int intId))
+        {
+            existingEmployee = await _db.Employees.FirstOrDefaultAsync(e => e.Id == intId);
+        }
 
-        if (!success)
+        if (existingEmployee == null)
+        {
+            existingEmployee = await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeNumber == id);
+        }
+
+        if (existingEmployee == null)
         {
             return NotFound(new { error = $"Employee '{id}' not found." });
         }
 
-        var employee = _db.GetItem("employees", e =>
-            string.Equals(e["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(e["employeeNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        // Apply updates
+        existingEmployee.Name = updatedEmployee.Name;
+        existingEmployee.Department = updatedEmployee.Department;
+        existingEmployee.JobTitle = updatedEmployee.JobTitle;
+        existingEmployee.ContactDetails = updatedEmployee.ContactDetails;
+        existingEmployee.IsActive = updatedEmployee.IsActive;
 
-        string empNum = employee?["employeeNumber"]?.ToString() ?? id;
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            "Updated Employee",
-            "Employee",
-            empNum,
-            $"Updated employee details for {employee?["name"]?.ToString() ?? empNum} (Dept: {employee?["department"]?.ToString() ?? "N/A"})");
+        await _db.SaveChangesAsync();
 
-        return Ok(employee);
-    }
-
-    [HttpGet("/api/departments")]
-    public IActionResult GetDepartments()
-    {
-        var saved = _db.GetCollection("departments");
-        var employees = _db.GetCollection("employees");
-        var deptSet = new HashSet<string>(new[]
+        _db.AuditLogs.Add(new AuditLog
         {
-            "IT Infrastructure",
-            "IT Operations",
-            "Plant Operations",
-            "Electrical & Instrumentation",
-            "Mechanical Maintenance",
-            "Procurement & Supply Chain",
-            "Finance & Audit",
-            "Human Resources",
-        }, StringComparer.OrdinalIgnoreCase);
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Updated Employee",
+            EntityType = "Employee",
+            EntityId = existingEmployee.Id,
+            PlantId = existingEmployee.PlantId,
+            ChangeSummary = $"Updated employee details for {existingEmployee.Name} (Dept: {existingEmployee.Department})"
+        });
+        await _db.SaveChangesAsync();
 
-        foreach (var node in saved)
-        {
-            string? dName = node?["name"]?.ToString()?.Trim();
-            if (!string.IsNullOrWhiteSpace(dName)) deptSet.Add(dName);
-        }
-
-        foreach (var emp in employees)
-        {
-            string? dName = emp?["department"]?.ToString()?.Trim();
-            if (!string.IsNullOrWhiteSpace(dName)) deptSet.Add(dName);
-        }
-
-        var result = new JsonArray();
-        foreach (var d in deptSet.OrderBy(x => x))
-        {
-            result.Add(d);
-        }
-        return Ok(result);
-    }
-
-    [HttpPost("/api/departments")]
-    public IActionResult CreateDepartment([FromBody] JsonObject req)
-    {
-        string? name = req["name"]?.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return BadRequest(new { error = "Department name is required." });
-        }
-
-        var existing = _db.GetItem("departments", d =>
-            string.Equals(d["name"]?.ToString(), name, StringComparison.OrdinalIgnoreCase));
-        if (existing == null)
-        {
-            var deptObj = new JsonObject
-            {
-                ["id"] = _db.GenerateUniqueId("dept"),
-                ["name"] = name,
-                ["createdAt"] = DateTime.UtcNow.ToString("o")
-            };
-            _db.AddItem("departments", deptObj);
-        }
-
-        return Ok(new { name });
+        return Ok(existingEmployee);
     }
 
     [HttpDelete("{id}")]
-    public IActionResult Delete(string id)
+    public async Task<IActionResult> Delete(string id)
     {
-        bool deleted = _db.DeleteItem("employees", e =>
-            string.Equals(e["id"]?.ToString(), id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(e["employeeNumber"]?.ToString(), id, StringComparison.OrdinalIgnoreCase));
+        Employee? employee = null;
+        if (int.TryParse(id, out int intId))
+        {
+            employee = await _db.Employees.FirstOrDefaultAsync(e => e.Id == intId);
+        }
 
-        if (!deleted)
+        if (employee == null)
+        {
+            employee = await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeNumber == id);
+        }
+
+        if (employee == null)
         {
             return NotFound(new { error = $"Employee '{id}' not found." });
         }
+
+        _db.Employees.Remove(employee);
+        await _db.SaveChangesAsync();
 
         return NoContent();
     }

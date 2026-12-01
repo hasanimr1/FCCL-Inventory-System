@@ -1,6 +1,8 @@
-using System.Text.Json.Nodes;
-using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Domain.Interfaces;
+using FCCL.Inventory.Infrastructure.Services;
 
 namespace FCCL.Inventory.Api.Controllers;
 
@@ -8,95 +10,106 @@ namespace FCCL.Inventory.Api.Controllers;
 [Route("api/[controller]")]
 public class CategoriesController : ControllerBase
 {
-    private readonly JsonDatabaseService _db;
+    private readonly IApplicationDbContext _db;
+    private readonly ICurrentUser _currentUser;
 
-    public CategoriesController(JsonDatabaseService db)
+    public CategoriesController(IApplicationDbContext db, ICurrentUser currentUser)
     {
         _db = db;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
-    public IActionResult GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var categories = _db.GetCollection("itemCategories");
-        return Ok(JsonDatabaseService.Paginate(categories, page, pageSize));
+        var query = _db.ItemCategories.AsQueryable();
+
+        var totalCount = await query.CountAsync();
+
+        var pageNum = page ?? 1;
+        var pSize = pageSize ?? 20;
+
+        var categories = await query
+            .Skip((pageNum - 1) * pSize)
+            .Take(pSize)
+            .ToListAsync();
+
+        return Ok(new {
+            TotalCount = totalCount,
+            Categories = categories
+        });
     }
 
     [HttpPost]
-    public IActionResult Create([FromBody] JsonObject category)
+    public async Task<IActionResult> Create([FromBody] ItemCategory category)
     {
-        string? name = category["name"]?.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(category.Name))
         {
             return BadRequest(new { error = "Category name is required." });
         }
 
-        string? code = category["code"]?.ToString()?.Trim();
-        string description = category["description"]?.ToString()?.Trim() ?? "";
+        _db.ItemCategories.Add(category);
+        await _db.SaveChangesAsync();
 
-        var (item, created) = _db.UpsertCategoryAtomic(code, name, description);
-        string resolvedCode = item["code"]?.ToString() ?? code ?? "";
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            created ? "Created Item Category" : "Updated Item Category",
-            "Category",
-            resolvedCode,
-            $"{(created ? "Created" : "Updated")} category \"{name}\" ({resolvedCode}): {description}");
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Created Item Category",
+            EntityType = "Category",
+            EntityId = category.Id,
+            ChangeSummary = $"Created category \"{category.Name}\" ({category.Code}): {category.Description}"
+        });
+        await _db.SaveChangesAsync();
 
-        return created
-            ? StatusCode(StatusCodes.Status201Created, item)
-            : Ok(item);
+        return CreatedAtAction(nameof(GetAll), new { id = category.Id }, category);
     }
 
     [HttpPut("{code}")]
-    public IActionResult Update(string code, [FromBody] JsonObject category)
+    public async Task<IActionResult> Update(string code, [FromBody] ItemCategory updatedCategory)
     {
-        string? name = category["name"]?.ToString()?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return BadRequest(new { error = "Category name is required." });
-        }
+        var existingCategory = await _db.ItemCategories.FirstOrDefaultAsync(c => c.Code == code);
 
-        string description = category["description"]?.ToString()?.Trim() ?? "";
-        string newCode = category["code"]?.ToString()?.Trim().ToUpperInvariant() ?? code.ToUpperInvariant();
-
-        bool updated = _db.UpdateItem("itemCategories",
-            c => string.Equals(c["code"]?.ToString(), code, StringComparison.OrdinalIgnoreCase),
-            existing =>
-            {
-                existing["code"] = newCode;
-                existing["name"] = name;
-                existing["description"] = description;
-            });
-
-        if (!updated)
+        if (existingCategory == null)
         {
             return NotFound(new { error = $"Category '{code}' not found." });
         }
 
-        _db.AppendAuditLog(
-            User?.Identity?.Name ?? "System Administrator",
-            "System Admin",
-            "Updated Item Category",
-            "Category",
-            newCode,
-            $"Updated category {code} -> {newCode} (Name: \"{name}\", Description: \"{description}\")");
+        existingCategory.Name = updatedCategory.Name;
+        existingCategory.Code = updatedCategory.Code;
+        existingCategory.Description = updatedCategory.Description;
 
-        var item = _db.GetItem("itemCategories",
-            c => string.Equals(c["code"]?.ToString(), newCode, StringComparison.OrdinalIgnoreCase));
-        return Ok(item);
+        await _db.SaveChangesAsync();
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorId = _currentUser.UserId.ToString(),
+            ActorRole = _currentUser.Role,
+            Timestamp = DateTime.UtcNow,
+            Action = "Updated Item Category",
+            EntityType = "Category",
+            EntityId = existingCategory.Id,
+            ChangeSummary = $"Updated category {code} -> {existingCategory.Code} (Name: \"{existingCategory.Name}\", Description: \"{existingCategory.Description}\")"
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(existingCategory);
     }
 
     [HttpDelete("{code}")]
-    public IActionResult Delete(string code)
+    public async Task<IActionResult> Delete(string code)
     {
-        bool deleted = _db.DeleteItem("itemCategories", c =>
-            string.Equals(c["code"]?.ToString(), code, StringComparison.OrdinalIgnoreCase));
-        if (!deleted)
+        var category = await _db.ItemCategories.FirstOrDefaultAsync(c => c.Code == code);
+
+        if (category == null)
         {
             return NotFound(new { error = $"Category '{code}' not found." });
         }
+
+        _db.ItemCategories.Remove(category);
+        await _db.SaveChangesAsync();
+
         return NoContent();
     }
 }

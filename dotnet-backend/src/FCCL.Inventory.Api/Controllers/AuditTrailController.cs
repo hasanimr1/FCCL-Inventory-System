@@ -1,6 +1,8 @@
-using System.Text.Json.Nodes;
-using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Domain.Interfaces;
+using FCCL.Inventory.Infrastructure.Services;
 
 namespace FCCL.Inventory.Api.Controllers;
 
@@ -8,16 +10,18 @@ namespace FCCL.Inventory.Api.Controllers;
 [Route("api/audit-logs")]
 public class AuditTrailController : ControllerBase
 {
-    private readonly JsonDatabaseService _db;
+    private readonly IApplicationDbContext _db;
+    private readonly ICurrentUser _currentUser;
 
-    public AuditTrailController(JsonDatabaseService db)
+    public AuditTrailController(IApplicationDbContext db, ICurrentUser currentUser)
     {
         _db = db;
+        _currentUser = currentUser;
     }
 
     [HttpGet]
-    public IActionResult GetAuditLogs(
-        [FromQuery] string? entityId,
+    public async Task<IActionResult> GetAuditLogs(
+        [FromQuery] int? entityId,
         [FromQuery] string? actor,
         [FromQuery] string? entityTypes,
         [FromQuery] string? action,
@@ -25,77 +29,72 @@ public class AuditTrailController : ControllerBase
         [FromQuery] int? page,
         [FromQuery] int? pageSize)
     {
-        var logs = _db.GetCollection("auditLogs");
-        var result = new JsonArray();
+        var query = _db.AuditLogs.AsQueryable();
 
-        HashSet<string>? allowedTypes = null;
+        if (entityId.HasValue)
+        {
+            query = query.Where(l => l.EntityId == entityId.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor))
+        {
+            query = query.Where(l => l.ActorId == actor);
+        }
+
         if (!string.IsNullOrWhiteSpace(entityTypes))
         {
-            allowedTypes = new HashSet<string>(
-                entityTypes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-                StringComparer.OrdinalIgnoreCase);
+            var types = entityTypes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            query = query.Where(l => types.Contains(l.EntityType));
         }
 
-        foreach (var node in logs)
+        if (!string.IsNullOrWhiteSpace(action))
         {
-            if (node is not JsonObject log) continue;
-
-            if (!string.IsNullOrWhiteSpace(entityId))
-            {
-                if (!string.Equals(log["entityId"]?.ToString(), entityId, StringComparison.OrdinalIgnoreCase))
-                    continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(actor))
-            {
-                if (!string.Equals(log["actor"]?.ToString(), actor, StringComparison.OrdinalIgnoreCase))
-                    continue;
-            }
-
-            if (allowedTypes != null && allowedTypes.Count > 0)
-            {
-                string et = log["entityType"]?.ToString() ?? "";
-                if (!allowedTypes.Contains(et))
-                    continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(action))
-            {
-                string act = log["action"]?.ToString() ?? "";
-                if (!act.Contains(action, StringComparison.OrdinalIgnoreCase))
-                    continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(search))
-            {
-                string actStr = log["actor"]?.ToString() ?? "";
-                string actionStr = log["action"]?.ToString() ?? "";
-                string entIdStr = log["entityId"]?.ToString() ?? "";
-                string sumStr = log["changesSummary"]?.ToString() ?? "";
-                if (!actStr.Contains(search, StringComparison.OrdinalIgnoreCase) &&
-                    !actionStr.Contains(search, StringComparison.OrdinalIgnoreCase) &&
-                    !entIdStr.Contains(search, StringComparison.OrdinalIgnoreCase) &&
-                    !sumStr.Contains(search, StringComparison.OrdinalIgnoreCase))
-                    continue;
-            }
-
-            result.Add(JsonNode.Parse(log.ToJsonString()));
+            query = query.Where(l => l.Action.Contains(action));
         }
 
-        return Ok(JsonDatabaseService.Paginate(result, page, pageSize));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            query = query.Where(l =>
+                l.ActorId.Contains(search) ||
+                l.Action.Contains(search) ||
+                l.ChangeSummary!.Contains(search));
+        }
+
+        var totalCount = await query.CountAsync();
+
+        var pageNum = page ?? 1;
+        var pSize = pageSize ?? 20;
+
+        var logs = await query
+            .OrderByDescending(l => l.Timestamp)
+            .Skip((pageNum - 1) * pSize)
+            .Take(pSize)
+            .ToListAsync();
+
+        return Ok(new {
+            TotalCount = totalCount,
+            Logs = logs
+        });
     }
 
     [HttpPost]
-    public IActionResult AddAuditLog([FromBody] JsonObject log)
+    public async Task<IActionResult> AddAuditLog([FromBody] AuditLog log)
     {
-        string actor = log["actor"]?.ToString() ?? "System Administrator";
-        string actorRole = log["actorRole"]?.ToString() ?? "System Admin";
-        string action = log["action"]?.ToString() ?? "System Action";
-        string entityType = log["entityType"]?.ToString() ?? "Asset";
-        string entityId = log["entityId"]?.ToString() ?? "SYSTEM";
-        string changesSummary = log["changesSummary"]?.ToString() ?? "";
+        if (string.IsNullOrWhiteSpace(log.Action))
+        {
+            return BadRequest(new { error = "Audit log action is required." });
+        }
 
-        var added = _db.AppendAuditLog(actor, actorRole, action, entityType, entityId, changesSummary);
-        return StatusCode(StatusCodes.Status201Created, added);
+        log.Timestamp = DateTime.UtcNow;
+        if (string.IsNullOrWhiteSpace(log.ActorId))
+        {
+            log.ActorId = _currentUser.UserId.ToString();
+            log.ActorRole = _currentUser.Role;
+        }
+
+        _db.AuditLogs.Add(log);
+        await _db.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetAuditLogs), new { id = log.Id }, log);
     }
 }

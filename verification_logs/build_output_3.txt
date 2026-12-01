@@ -1,0 +1,18 @@
+  Determining projects to restore...
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894 [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+  All projects are up-to-date for restore.
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894
+  FCCL.Inventory.Domain -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\bin\Debug\net9.0\FCCL.Inventory.Domain.dll
+  FCCL.Inventory.Application -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Application\bin\Debug\net9.0\FCCL.Inventory.Application.dll
+  FCCL.Inventory.Infrastructure -> D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Infrastructure\bin\Debug\net9.0\FCCL.Inventory.Infrastructure.dll
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\Controllers\ProcurementController.cs(187,30): error CS0029: Cannot implicitly convert type 'string' to 'FCCL.Inventory.Domain.Entities.AssetStatus' [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+
+Build FAILED.
+
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894 [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Domain\FCCL.Inventory.Domain.csproj : warning NU1903: Package 'Microsoft.AspNetCore.Identity' 2.3.0 has a known high severity vulnerability, https://github.com/advisories/GHSA-2865-hh9g-w894
+D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\Controllers\ProcurementController.cs(187,30): error CS0029: Cannot implicitly convert type 'string' to 'FCCL.Inventory.Domain.Entities.AssetStatus' [D:\Downloads\FCCL-Inventory-System-main (1)\FCCL-Inventory-System-main\dotnet-backend\src\FCCL.Inventory.Api\FCCL.Inventory.Api.csproj]
+    2 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:08.68
