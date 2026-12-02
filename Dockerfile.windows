@@ -1,0 +1,27 @@
+# Multi-stage Windows-native Dockerfile (serves both .NET 9 API and built React frontend)
+# Prerequisite before building: run `npm run build` in ./frontend so frontend/dist exists.
+
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+WORKDIR /src
+
+COPY dotnet-backend/FCCL.Inventory.slnx ./
+COPY dotnet-backend/src/FCCL.Inventory.Domain/FCCL.Inventory.Domain.csproj src/FCCL.Inventory.Domain/
+COPY dotnet-backend/src/FCCL.Inventory.Application/FCCL.Inventory.Application.csproj src/FCCL.Inventory.Application/
+COPY dotnet-backend/src/FCCL.Inventory.Infrastructure/FCCL.Inventory.Infrastructure.csproj src/FCCL.Inventory.Infrastructure/
+COPY dotnet-backend/src/FCCL.Inventory.Api/FCCL.Inventory.Api.csproj src/FCCL.Inventory.Api/
+
+RUN dotnet restore FCCL.Inventory.slnx
+
+COPY dotnet-backend/src/ src/
+RUN dotnet publish src/FCCL.Inventory.Api/FCCL.Inventory.Api.csproj -c Release -o C:\app\publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS runtime
+WORKDIR /app
+
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+
+COPY --from=build C:\app\publish .
+COPY frontend/dist ./wwwroot
+
+ENTRYPOINT ["dotnet", "FCCL.Inventory.Api.dll"]

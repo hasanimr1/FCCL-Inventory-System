@@ -1,0 +1,23 @@
+# Hybrid deployment for Windows Server:
+# - MySQL 8.0 runs natively on the Windows Server host (port 3306)
+# - Backend + Frontend run inside a Windows-native Docker container (port 3000)
+
+services:
+  app:
+    image: fccl-app:windows
+    build:
+      context: .
+      dockerfile: Dockerfile.windows
+    container_name: fccl-app
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      UseInMemoryDatabase: "false"
+      ConnectionStrings__DefaultConnection: "Server=host.docker.internal;Port=3306;Database=fccldb;Uid=fccl;Pwd=${MYSQL_APP_PASSWORD:-ChangeMe_Pass123!};"
+      Jwt__Key: ${JWT_KEY:-YourSuperSecretKeyHereChangeItInProduction}
+      Jwt__Issuer: FCCLInventory
+      Jwt__Audience: FCCLInventoryUsers
+    ports:
+      - "3000:8080"
