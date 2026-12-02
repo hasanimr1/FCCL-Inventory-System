@@ -1,0 +1,48 @@
+# Use this file on an offline PC after running: docker load -i fccl-images.tar
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: fccl-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: fccldb
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-ChangeMe_RootPass123!}
+    ports:
+      - "3307:3306"
+    volumes:
+      - fccl_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-ChangeMe_RootPass123!}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  backend:
+    image: fccl-backend:latest
+    container_name: fccl-backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      UseInMemoryDatabase: "false"
+      ConnectionStrings__DefaultConnection: "Server=mysql;Port=3306;Database=fccldb;Uid=root;Pwd=${MYSQL_ROOT_PASSWORD:-ChangeMe_RootPass123!};"
+      Jwt__Key: ${JWT_KEY:-YourSuperSecretKeyHereChangeItInProduction}
+      Jwt__Issuer: FCCLInventory
+      Jwt__Audience: FCCLInventoryUsers
+    ports:
+      - "5140:8080"
+
+  frontend:
+    image: fccl-frontend:latest
+    container_name: fccl-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  fccl_mysql_data:
