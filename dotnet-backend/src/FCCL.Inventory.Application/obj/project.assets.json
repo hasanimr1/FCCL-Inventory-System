@@ -1910,19 +1910,19 @@
     ]
   },
   "packageFolders": {
-    "C:\\Users\\MICRON\\.nuget\\packages\\": {}
+    "C:\\Users\\HT LAPTOP\\.nuget\\packages\\": {}
   },
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "D:\\Downloads\\FCCL-Inventory-System-main (1)\\FCCL-Inventory-System-main\\dotnet-backend\\src\\FCCL.Inventory.Application\\FCCL.Inventory.Application.csproj",
+      "projectUniqueName": "C:\\Users\\HT LAPTOP\\Desktop\\FCCL\\Inventory Project\\FCCL-Inventory-System\\dotnet-backend\\src\\FCCL.Inventory.Application\\FCCL.Inventory.Application.csproj",
       "projectName": "FCCL.Inventory.Application",
-      "projectPath": "D:\\Downloads\\FCCL-Inventory-System-main (1)\\FCCL-Inventory-System-main\\dotnet-backend\\src\\FCCL.Inventory.Application\\FCCL.Inventory.Application.csproj",
-      "packagesPath": "C:\\Users\\MICRON\\.nuget\\packages\\",
-      "outputPath": "D:\\Downloads\\FCCL-Inventory-System-main (1)\\FCCL-Inventory-System-main\\dotnet-backend\\src\\FCCL.Inventory.Application\\obj\\",
+      "projectPath": "C:\\Users\\HT LAPTOP\\Desktop\\FCCL\\Inventory Project\\FCCL-Inventory-System\\dotnet-backend\\src\\FCCL.Inventory.Application\\FCCL.Inventory.Application.csproj",
+      "packagesPath": "C:\\Users\\HT LAPTOP\\.nuget\\packages\\",
+      "outputPath": "C:\\Users\\HT LAPTOP\\Desktop\\FCCL\\Inventory Project\\FCCL-Inventory-System\\dotnet-backend\\src\\FCCL.Inventory.Application\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
-        "C:\\Users\\MICRON\\AppData\\Roaming\\NuGet\\NuGet.Config"
+        "C:\\Users\\HT LAPTOP\\AppData\\Roaming\\NuGet\\NuGet.Config"
       ],
       "originalTargetFrameworks": [
         "net9.0"
@@ -1934,8 +1934,8 @@
         "net9.0": {
           "targetAlias": "net9.0",
           "projectReferences": {
-            "D:\\Downloads\\FCCL-Inventory-System-main (1)\\FCCL-Inventory-System-main\\dotnet-backend\\src\\FCCL.Inventory.Domain\\FCCL.Inventory.Domain.csproj": {
-              "projectPath": "D:\\Downloads\\FCCL-Inventory-System-main (1)\\FCCL-Inventory-System-main\\dotnet-backend\\src\\FCCL.Inventory.Domain\\FCCL.Inventory.Domain.csproj"
+            "C:\\Users\\HT LAPTOP\\Desktop\\FCCL\\Inventory Project\\FCCL-Inventory-System\\dotnet-backend\\src\\FCCL.Inventory.Domain\\FCCL.Inventory.Domain.csproj": {
+              "projectPath": "C:\\Users\\HT LAPTOP\\Desktop\\FCCL\\Inventory Project\\FCCL-Inventory-System\\dotnet-backend\\src\\FCCL.Inventory.Domain\\FCCL.Inventory.Domain.csproj"
             }
           }
         }
@@ -1950,7 +1950,7 @@
         "auditLevel": "low",
         "auditMode": "direct"
       },
-      "SdkAnalysisLevel": "9.0.300"
+      "SdkAnalysisLevel": "10.0.200"
     },
     "frameworks": {
       "net9.0": {
@@ -1972,12 +1972,26 @@
         ],
         "assetTargetFallback": true,
         "warn": true,
+        "downloadDependencies": [
+          {
+            "name": "Microsoft.AspNetCore.App.Ref",
+            "version": "[9.0.15, 9.0.15]"
+          },
+          {
+            "name": "Microsoft.NETCore.App.Ref",
+            "version": "[9.0.15, 9.0.15]"
+          },
+          {
+            "name": "Microsoft.WindowsDesktop.App.Ref",
+            "version": "[9.0.15, 9.0.15]"
+          }
+        ],
         "frameworkReferences": {
           "Microsoft.NETCore.App": {
             "privateAssets": "all"
           }
         },
-        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\9.0.318/PortableRuntimeIdentifierGraph.json"
+        "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.203/PortableRuntimeIdentifierGraph.json"
       }
     }
   }

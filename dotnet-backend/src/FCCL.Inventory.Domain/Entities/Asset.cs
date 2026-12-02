@@ -21,7 +21,7 @@ public class Asset : IPlantScoped
     public string Brand { get; set; } = string.Empty;
     public string Model { get; set; } = string.Empty;
     public Guid PlantId { get; set; }
-    public Plant Plant { get; set; } = null!;
+    public Plant? Plant { get; set; }
     public string Location { get; set; } = string.Empty;
     public string? Vendor { get; set; }
     public AssetStatus Status { get; set; }

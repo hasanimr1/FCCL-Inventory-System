@@ -70,28 +70,77 @@ export async function checkBackendHealth(): Promise<BackendStatus> {
   };
 }
 
+const BACKEND_TO_FRONTEND_ASSET_STATUS: Record<string, AssetLifecycleStatus> = {
+  InUse: 'In Use',
+  InStock: 'Spare',
+  UnderRepair: 'In Repair',
+  Damaged: 'In Repair',
+  Missing: 'Decommissioned',
+  Disposed: 'Decommissioned',
+};
+
+const FRONTEND_TO_BACKEND_ASSET_STATUS: Record<AssetLifecycleStatus, string> = {
+  'In Use': 'InUse',
+  'Spare': 'InStock',
+  'In Repair': 'UnderRepair',
+  'Decommissioned': 'Disposed',
+  'Scrapped': 'Disposed',
+};
+
+const ASSET_STATUS_BY_INDEX: AssetLifecycleStatus[] = [
+  'In Use',
+  'Spare',
+  'In Repair',
+  'In Repair',
+  'Decommissioned',
+  'Decommissioned',
+];
+
+function mapBackendAsset(item: any): Asset {
+  const rawStatus = item.status;
+  let status: AssetLifecycleStatus = 'In Use';
+  if (typeof rawStatus === 'number') {
+    status = ASSET_STATUS_BY_INDEX[rawStatus] || 'In Use';
+  } else if (typeof rawStatus === 'string') {
+    status = BACKEND_TO_FRONTEND_ASSET_STATUS[rawStatus] || (rawStatus as AssetLifecycleStatus);
+  }
+
+  let customSpecs = item.customSpecs;
+  if (!customSpecs && typeof item.customSpecifications === 'string' && item.customSpecifications) {
+    try {
+      customSpecs = JSON.parse(item.customSpecifications);
+    } catch {
+      customSpecs = undefined;
+    }
+  }
+
+  return {
+    ...item,
+    id: item.id ? String(item.id) : item.assetTag,
+    plantId: 'plant-1',
+    category: item.category || item.type || 'Server',
+    costPKR: item.costPKR ?? item.purchaseCost ?? 0,
+    locationRoom: item.locationRoom || item.location || 'Main Facility',
+    warrantyEnd: item.warrantyEnd || item.warrantyEndDate || '',
+    customSpecs,
+    status,
+    liveStatus: item.liveStatus || 'Online',
+    monitoringEnabled: item.monitoringEnabled ?? true,
+    receiptConfirmed: item.receiptConfirmed ?? true,
+  };
+}
+
 /**
  * Fetch Assets from .NET Backend API with graceful in-memory fallback
  */
 export async function fetchAssetsFromApi(): Promise<Asset[]> {
   try {
-    const res = await fetch(`${API_BASE}/assets`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/assets?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data.map((item: any) => ({
-          ...item,
-          id: item.id ? String(item.id) : item.assetTag,
-          category: item.category || item.type || 'Compute',
-          costPKR: item.costPKR ?? item.purchaseCost ?? 0,
-          locationRoom: item.locationRoom || item.location || 'Main Facility',
-          status: typeof item.status === 'number'
-            ? (['In Use', 'In Stock', 'Under Repair', 'Damaged', 'Missing', 'Disposed'][item.status] || 'In Use')
-            : (item.status || 'In Use'),
-          liveStatus: item.liveStatus || 'Online',
-          monitoringEnabled: item.monitoringEnabled ?? true,
-          receiptConfirmed: item.receiptConfirmed ?? true,
-        }));
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.assets) ? data.assets : null);
+      if (list) {
+        return list.map(mapBackendAsset);
       }
     }
   } catch (err) {
@@ -104,15 +153,35 @@ export async function fetchAssetsFromApi(): Promise<Asset[]> {
  * Create Asset in .NET Backend API
  */
 export async function createAssetApi(newAsset: Omit<Asset, 'id' | 'liveStatus'>): Promise<Asset> {
+  const guidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const payload = {
+    assetTag: newAsset.assetTag || '',
+    serialNumber: newAsset.serialNumber || '',
+    type: newAsset.category || 'Server',
+    brand: (newAsset as any).brand || '',
+    model: newAsset.model || '',
+    plantId: guidRegex.test(String(newAsset.plantId)) ? newAsset.plantId : '00000000-0000-0000-0000-000000000000',
+    location: newAsset.locationRoom || 'Main Facility',
+    vendor: newAsset.vendorId || null,
+    status: FRONTEND_TO_BACKEND_ASSET_STATUS[newAsset.status] || 'InUse',
+    purchaseDate: newAsset.purchaseDate || new Date().toISOString(),
+    purchaseCost: newAsset.costPKR ?? 0,
+    warrantyEndDate: newAsset.warrantyEnd || null,
+    notes: newAsset.notes,
+    customSpecifications: newAsset.customSpecs ? JSON.stringify(newAsset.customSpecs) : null,
+  };
+
   try {
     const res = await fetch(`${API_BASE}/assets`, {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify(newAsset),
+      body: JSON.stringify(payload),
     });
     if (res.ok) {
-      return await res.json();
+      return mapBackendAsset(await res.json());
     }
+    const errText = await res.text();
+    console.warn('[apiService] Backend rejected asset creation:', res.status, errText);
   } catch (err) {
     console.warn('[apiService] Could not persist asset to backend:', err);
   }
@@ -165,8 +234,9 @@ export async function fetchWorkOrdersFromApi(): Promise<WorkOrder[]> {
     const res = await fetch(`${API_BASE}/workorders`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data.map((wo: any) => ({
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.workOrders) ? data.workOrders : null);
+      if (list) {
+        return list.map((wo: any) => ({
           ...wo,
           id: wo.id ? String(wo.id) : wo.workOrderNumber,
           cost: wo.cost ?? 0,
@@ -214,8 +284,9 @@ export async function fetchPurchaseRequestsFromApi(): Promise<PurchaseRequest[]>
     const res = await fetch(`${API_BASE}/procurement/prs`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseRequests) ? data.purchaseRequests : null);
+      if (list) {
+        return list;
       }
     }
   } catch (err) {
@@ -266,8 +337,9 @@ export async function fetchPurchaseOrdersFromApi(): Promise<PurchaseOrder[]> {
     const res = await fetch(`${API_BASE}/procurement/pos`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseOrders) ? data.purchaseOrders : null);
+      if (list) {
+        return list;
       }
     }
   } catch (err) {
@@ -318,8 +390,9 @@ export async function fetchStockItemsFromApi(): Promise<StockItem[]> {
     const res = await fetch(`${API_BASE}/spare-parts`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return data.map((item: any) => ({
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.spareParts) ? data.spareParts : null);
+      if (list) {
+        return list.map((item: any) => ({
           id: item.id ? String(item.id) : item.sku,
           sku: item.sku,
           name: item.name,

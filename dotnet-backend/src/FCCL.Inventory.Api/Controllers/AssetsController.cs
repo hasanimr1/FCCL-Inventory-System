@@ -101,6 +101,15 @@ public class AssetsController : ControllerBase
             asset.AssetTag = $"AST-{DateTime.UtcNow.Year}-{new Random().Next(1000, 9999)}";
         }
 
+        if (asset.PlantId == Guid.Empty || !await _db.Plants.AnyAsync(p => p.Id == asset.PlantId))
+        {
+            var defaultPlant = await _db.Plants.FirstOrDefaultAsync();
+            if (defaultPlant != null)
+            {
+                asset.PlantId = defaultPlant.Id;
+            }
+        }
+
         _db.Assets.Add(asset);
         await _db.SaveChangesAsync();
 

@@ -1,0 +1,13 @@
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\bin\Release\net9.0\FCCL.Inventory.Domain.deps.json
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\bin\Release\net9.0\FCCL.Inventory.Domain.dll
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\bin\Release\net9.0\FCCL.Inventory.Domain.pdb
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.csproj.AssemblyReference.cache
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.AssemblyInfoInputs.cache
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.AssemblyInfo.cs
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.csproj.CoreCompileInputs.cache
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.sourcelink.json
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.dll
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\refint\FCCL.Inventory.Domain.dll
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\FCCL.Inventory.Domain.pdb
+C:\Users\HT LAPTOP\Desktop\FCCL\Inventory Project\FCCL-Inventory-System\dotnet-backend\src\FCCL.Inventory.Domain\obj\Release\net9.0\ref\FCCL.Inventory.Domain.dll

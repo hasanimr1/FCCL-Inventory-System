@@ -1,8 +1,9 @@
 # FCCL Inventory System — Overall Status
 
-**Last reviewed:** 01 December 2026
+**Last reviewed:** 02 December 2026
 
-The system is a production-ready build with a React and TypeScript frontend, a .NET 9 API, a live MySQL database, and full persistence via Entity Framework Core. Core inventory, procurement, work order, audit, and user management workflows are fully implemented and integrated.
+The system is currently undergoing a transition to a persistent MySQL database. While core inventory and user management are implemented, recent testing indicates that data persistence is currently limited primarily to the Assets module, with other modules (Spare Parts, Work Orders, etc.) requiring schema updates and controller refactoring to ensure full persistence.
+
 
 ---
 
@@ -13,6 +14,8 @@ The system is a production-ready build with a React and TypeScript frontend, a .
 - **Bug Fixes:** Resolved all 10 high-priority bugs identified in `bug-fix-checklist.md`, including navigation issues, form persistence, and data capture errors.
 - **Dependency Management:** Resolved compilation errors in `Program.cs` and `ApplicationDbContext` by correcting namespace imports and EF Core configuration.
 - **Database Seeding:** Implemented `DbSeeder` and integrated it into startup for automated demo data population.
+- **Persistence Regression (Bug 11):** Identified that non-asset modules (Spare Parts, Work Orders, etc.) are failing to persist to MySQL. Added to checklist for immediate resolution.
+
 
 ---
 

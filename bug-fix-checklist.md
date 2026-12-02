@@ -48,3 +48,10 @@
 | Refactor `UsersController` to ASP.NET Identity | Auth/Data | High | ✅ Completed |
 | Refactor `AuthController` to ASP.NET Identity | Auth/Data | High | ✅ Completed |
 | Verify E2E with MySQL persistence | SQA | Critical | ✅ Completed |
+
+---
+
+## Bug 11 — Database Schema Persistence Issue
+(Added By Hasan) — The database schema needs to be updated with the current fields as except assets, nothing is being saved in the database.
+Status: 🔴 Open | Priority: Critical
+
