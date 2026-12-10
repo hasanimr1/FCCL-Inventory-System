@@ -25,7 +25,9 @@ public class CurrentUser : ICurrentUser
     public string Role =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
 
-    public bool IsSystemAdmin => Role.Equals("System Admin", StringComparison.OrdinalIgnoreCase);
+    public bool IsSystemAdmin =>
+        Role.Equals("System Admin", StringComparison.OrdinalIgnoreCase) ||
+        Role.Equals("Admin", StringComparison.OrdinalIgnoreCase);
 
     public IReadOnlySet<Guid> PlantIds
     {

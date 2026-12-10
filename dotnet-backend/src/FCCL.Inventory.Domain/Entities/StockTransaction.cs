@@ -15,9 +15,9 @@ public class StockTransaction : IPlantScoped
 {
     public int Id { get; set; }
     public int SparePartId { get; set; }
-    public SparePart SparePart { get; set; } = null!;
+    public SparePart? SparePart { get; set; }
     public Guid PlantId { get; set; }
-    public Plant Plant { get; set; } = null!;
+    public Plant? Plant { get; set; }
     public TransactionType Type { get; set; }
     public int Quantity { get; set; }
     public DateTime Timestamp { get; set; }

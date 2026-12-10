@@ -55,8 +55,9 @@ import { RackVisualizerView } from './components/RackVisualizerView.tsx';
 import { WorkOrdersView } from './components/WorkOrdersView.tsx';
 import { AuditTrailView } from './components/AuditTrailView.tsx';
 import { AdminUsersView } from './components/AdminUsersView.tsx';
+import { LiveMonitoringBoard } from './components/LiveMonitoringBoard.tsx';
 import { PhysicalAuditScannerModal } from './components/PhysicalAuditScannerModal.tsx';
-import { ShieldAlert, ArrowLeft, Server, CheckCircle2 } from 'lucide-react';
+import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import {
   fetchAssetsFromApi,
   fetchWorkOrdersFromApi,
@@ -67,6 +68,9 @@ import {
   fetchEmployeesFromApi,
   fetchCategoriesFromApi,
   fetchAuditLogsFromApi,
+  fetchRacksFromApi,
+  fetchChangeEventsFromApi,
+  fetchAuditFindingsFromApi,
   createAssetApi,
   updateAssetApi,
   issueAssetApi,
@@ -75,6 +79,7 @@ import {
   updateWorkOrderApi,
   createStockItemApi,
   updateStockItemApi,
+  deleteStockItemApi,
   restockStockItemApi,
   issueStockItemApi,
   createVendorApi,
@@ -88,6 +93,15 @@ import {
   createPOApi,
   updatePurchaseOrderApi,
   completePOApi,
+  createRackApi,
+  updateRackApi,
+  deleteRackApi,
+  createChangeEventApi,
+  updateChangeEventApi,
+  deleteChangeEventApi,
+  createAuditFindingApi,
+  updateAuditFindingApi,
+  deleteAuditFindingApi,
   checkBackendHealth,
   BackendStatus,
 } from './utils/apiService.ts';
@@ -126,21 +140,21 @@ export default function App() {
     });
   };
 
-  // Application Data State
+  // Application Data State (populated from backend on sync; falls back to mock only if offline)
   const [plants] = useState(INITIAL_PLANTS);
-  const [racks] = useState(INITIAL_RACKS);
-  const [employees, setEmployees] = useState(INITIAL_EMPLOYEES);
-  const [vendors, setVendors] = useState<Vendor[]>(INITIAL_VENDORS);
-  const [assets, setAssets] = useState<Asset[]>(INITIAL_ASSETS);
-  const [stockItems, setStockItems] = useState<StockItem[]>(INITIAL_STOCK_ITEMS);
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>(INITIAL_WORK_ORDERS);
-  const [changeEvents, setChangeEvents] = useState<ChangeEvent[]>(INITIAL_CHANGE_EVENTS);
-  const [auditFindings, setAuditFindings] = useState<AuditFinding[]>(INITIAL_AUDIT_FINDINGS);
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [racks, setRacks] = useState<typeof INITIAL_RACKS>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [stockItems, setStockItems] = useState<StockItem[]>([]);
+  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
+  const [changeEvents, setChangeEvents] = useState<ChangeEvent[]>([]);
+  const [auditFindings, setAuditFindings] = useState<AuditFinding[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   // Procurement (PR & PO) State
-  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>(INITIAL_PURCHASE_REQUESTS);
-  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>(INITIAL_PURCHASE_ORDERS);
+  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   // Item Categories State (Form F-02 support)
   const [itemCategories, setItemCategories] = useState<ItemCategory[]>([
     { code: 'CAT-SVR', name: 'Server', description: 'Enterprise rack and tower servers' },
@@ -224,8 +238,9 @@ export default function App() {
     const created = await createEmployeeApi(empData);
     const newEmp: Employee = {
       ...empData,
-      id: created?.id || `emp-${Date.now()}`,
-      assignedAssetTags: created?.assignedAssetTags || [],
+      ...created,
+      id: created.id,
+      assignedAssetTags: created.assignedAssetTags || [],
     };
     setEmployees((prev) => [...prev.filter((e) => e.id !== newEmp.id), newEmp]);
     appendAuditLog(
@@ -247,14 +262,27 @@ export default function App() {
   const [selectedVendorForDetail, setSelectedVendorForDetail] = useState<string | undefined>(undefined);
   const [backendStatus, setBackendStatus] = useState<BackendStatus | null>(null);
 
-  // Sync data from unified .NET + Mock Backend
+  // Sync data from .NET 9 + MySQL Backend (on mount and after login)
   useEffect(() => {
     async function syncData() {
       const status = await checkBackendHealth();
       setBackendStatus(status);
 
       if (status.connected) {
-        const [apiAssets, apiWorkOrders, apiPRs, apiPOs, apiSpares, apiVendors, apiEmployees, apiCategories, apiAuditLogs] = await Promise.all([
+        const [
+          apiAssets,
+          apiWorkOrders,
+          apiPRs,
+          apiPOs,
+          apiSpares,
+          apiVendors,
+          apiEmployees,
+          apiCategories,
+          apiAuditLogs,
+          apiRacks,
+          apiChangeEvents,
+          apiAuditFindings,
+        ] = await Promise.all([
           fetchAssetsFromApi(),
           fetchWorkOrdersFromApi(),
           fetchPurchaseRequestsFromApi(),
@@ -264,22 +292,40 @@ export default function App() {
           fetchEmployeesFromApi(),
           fetchCategoriesFromApi(),
           fetchAuditLogsFromApi(),
+          fetchRacksFromApi(),
+          fetchChangeEventsFromApi(),
+          fetchAuditFindingsFromApi(),
         ]);
 
-        if (apiAssets && apiAssets.length > 0) setAssets(apiAssets);
-        if (apiWorkOrders && apiWorkOrders.length > 0) setWorkOrders(apiWorkOrders);
-        if (apiPRs && apiPRs.length > 0) setPurchaseRequests(apiPRs);
-        if (apiPOs && apiPOs.length > 0) setPurchaseOrders(apiPOs);
-        if (apiSpares && apiSpares.length > 0) setStockItems(apiSpares);
-        if (apiVendors && apiVendors.length > 0) setVendors(apiVendors);
-        if (apiEmployees && apiEmployees.length > 0) setEmployees(apiEmployees);
-        if (apiCategories && apiCategories.length > 0) setItemCategories(apiCategories);
-        if (apiAuditLogs && apiAuditLogs.length > 0) setAuditLogs(apiAuditLogs);
+        setAssets(apiAssets);
+        setWorkOrders(apiWorkOrders);
+        setPurchaseRequests(apiPRs);
+        setPurchaseOrders(apiPOs);
+        setStockItems(apiSpares);
+        setVendors(apiVendors);
+        setEmployees(apiEmployees);
+        setAuditLogs(apiAuditLogs);
+        setRacks(apiRacks);
+        setChangeEvents(apiChangeEvents);
+        setAuditFindings(apiAuditFindings);
+        if (apiCategories.length > 0) setItemCategories(apiCategories);
+      } else {
+        setRacks(INITIAL_RACKS);
+        setAssets(INITIAL_ASSETS);
+        setWorkOrders(INITIAL_WORK_ORDERS);
+        setPurchaseRequests(INITIAL_PURCHASE_REQUESTS);
+        setPurchaseOrders(INITIAL_PURCHASE_ORDERS);
+        setStockItems(INITIAL_STOCK_ITEMS);
+        setVendors(INITIAL_VENDORS);
+        setEmployees(INITIAL_EMPLOYEES);
+        setChangeEvents(INITIAL_CHANGE_EVENTS);
+        setAuditFindings(INITIAL_AUDIT_FINDINGS);
+        setAuditLogs(INITIAL_AUDIT_LOGS);
       }
     }
 
     syncData();
-  }, []);
+  }, [currentUser]);
 
   // Synchronize role change when currentUser updates
   useEffect(() => {
@@ -368,20 +414,25 @@ export default function App() {
      Procurement Event Handlers (PR, PO, Admin Approval, Automatic Asset Inductions)
      ========================================================================== */
 
-  const handleAddPR = (newPR: PurchaseRequest) => {
-    createPRApi(newPR);
-    setPurchaseRequests((prev) => [newPR, ...prev]);
-    appendAuditLog(
-      currentUser?.username || 'user@fccl.com.pk',
-      currentRole,
-      'Created Purchase Request',
-      'PurchaseRequest',
-      newPR.prNumber,
-      `Submitted PR for ${newPR.items.length} line item(s). Total: PKR ${newPR.totalEstimatedCostPKR.toLocaleString()}. Routed to Admin dashboard.`
-    );
+  const handleAddPR = async (newPR: PurchaseRequest) => {
+    try {
+      const savedPR = await createPRApi(newPR);
+      const mergedPR: PurchaseRequest = { ...newPR, ...savedPR, id: savedPR.id };
+      setPurchaseRequests((prev) => [mergedPR, ...prev]);
+      appendAuditLog(
+        currentUser?.username || 'user@fccl.com.pk',
+        currentRole,
+        'Created Purchase Request',
+        'PurchaseRequest',
+        mergedPR.prNumber,
+        `Submitted PR for ${mergedPR.items.length} line item(s). Total: PKR ${mergedPR.totalEstimatedCostPKR.toLocaleString()}. Routed to Admin dashboard.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save PR.', 'error');
+    }
   };
 
-  const handleApprovePR = (prId: string, decision: 'Approved' | 'Rejected', comments?: string) => {
+  const handleApprovePR = async (prId: string, decision: 'Approved' | 'Rejected', comments?: string) => {
     const auth = authorizeAction(currentRole, 'APPROVE_PURCHASE_REQUEST');
     if (!auth.authorized) {
       showToast(`Access Denied: ${auth.message}`, 'error');
@@ -391,7 +442,12 @@ export default function App() {
     const targetPR = purchaseRequests.find((p) => p.id === prId);
     if (!targetPR) return;
 
-    approvePRApi(prId, decision, comments);
+    try {
+      await approvePRApi(prId, decision, comments);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update PR approval.', 'error');
+      return;
+    }
 
     setPurchaseRequests((prev) =>
       prev.map((pr) =>
@@ -420,24 +476,34 @@ export default function App() {
     );
   };
 
-  const handleAddPO = (newPO: PurchaseOrder, updatedPR: PurchaseRequest) => {
-    createPOApi(newPO.prId, newPO.vendorId);
-    setPurchaseOrders((prev) => [newPO, ...prev]);
-    setPurchaseRequests((prev) =>
-      prev.map((pr) => (pr.id === updatedPR.id ? updatedPR : pr))
-    );
+  const handleAddPO = async (newPO: PurchaseOrder, updatedPR: PurchaseRequest) => {
+    try {
+      const savedPO = await createPOApi(newPO.prId, newPO.vendorId, {
+        vendorName: newPO.vendorName,
+        orderNo: newPO.orderNo,
+        issuedBy: newPO.customerName,
+        totalPKR: newPO.totalPKR,
+      });
+      const mergedPO: PurchaseOrder = { ...newPO, ...savedPO, id: savedPO.id };
+      setPurchaseOrders((prev) => [mergedPO, ...prev]);
+      setPurchaseRequests((prev) =>
+        prev.map((pr) => (pr.id === updatedPR.id ? updatedPR : pr))
+      );
 
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Generated Purchase Order',
-      'PurchaseOrder',
-      newPO.orderNo,
-      `Generated PO from approved request ${updatedPR.prNumber} for supplier ${newPO.vendorName}. Total: PKR ${newPO.totalPKR.toLocaleString()}.`
-    );
+      appendAuditLog(
+        currentUser?.username || 'admin@fccl.com.pk',
+        currentRole,
+        'Generated Purchase Order',
+        'PurchaseOrder',
+        mergedPO.orderNo,
+        `Generated PO from approved request ${updatedPR.prNumber} for supplier ${mergedPO.vendorName}. Total: PKR ${mergedPO.totalPKR.toLocaleString()}.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save PO.', 'error');
+    }
   };
 
-  const handleCompletePO = (poId: string, skipAutoInduct = false) => {
+  const handleCompletePO = async (poId: string, skipAutoInduct = false) => {
     const auth = authorizeAction(currentRole, 'COMPLETE_PURCHASE_ORDER');
     if (!auth.authorized) {
       showToast(`Access Denied: ${auth.message}`, 'error');
@@ -447,7 +513,12 @@ export default function App() {
     const targetPO = purchaseOrders.find((p) => p.id === poId);
     if (!targetPO) return;
 
-    completePOApi(poId, skipAutoInduct);
+    try {
+      await completePOApi(poId, skipAutoInduct);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to complete PO.', 'error');
+      return;
+    }
 
     if (skipAutoInduct) {
       setPurchaseOrders((prev) =>
@@ -551,8 +622,8 @@ export default function App() {
     );
   };
 
-  // Hardware change simulation
-  const handleSimulateHardwareChange = (
+  // Hardware change simulation (persisted to ChangeEvents table)
+  const handleSimulateHardwareChange = async (
     assetId: string,
     field: string,
     oldValue: string,
@@ -561,26 +632,19 @@ export default function App() {
     const asset = assets.find((a) => a.id === assetId);
     if (!asset) return;
 
-    setAssets((prev) =>
-      prev.map((a) => {
-        if (a.id !== assetId) return a;
-        const newSpecs = { ...a.customSpecs };
-        if (field.includes('RAM')) {
-          newSpecs.ramGb = parseInt(newValue, 10);
-        } else if (field.includes('Storage')) {
-          newSpecs.storageGb = parseInt(newValue, 10);
-        } else if (field.includes('CPU')) {
-          newSpecs.cpu = newValue;
-        }
-        return { ...a, customSpecs: newSpecs };
-      })
-    );
+    const newSpecs = { ...asset.customSpecs };
+    if (field.includes('RAM')) {
+      newSpecs.ramGb = parseInt(newValue, 10);
+    } else if (field.includes('Storage')) {
+      newSpecs.storageGb = parseInt(newValue, 10);
+    } else if (field.includes('CPU')) {
+      newSpecs.cpu = newValue;
+    }
 
     const changeDiff = { field, oldValue, newValue };
     const authResult = matchChangeWithWorkOrder(asset.id, changeDiff, workOrders);
 
-    const newChangeEvent: ChangeEvent = {
-      id: `chg-${Date.now()}`,
+    const payload: Omit<ChangeEvent, 'id'> = {
       assetId: asset.id,
       assetTag: asset.assetTag,
       plantId: asset.plantId,
@@ -591,31 +655,122 @@ export default function App() {
       matchedWorkOrderId: authResult.matchedWorkOrder?.id,
       isAuthorized: authResult.isAuthorized,
       status: authResult.isAuthorized ? 'Auto-Resolved' : 'Requires Review',
-      technicianAttributed: (authResult.matchedWorkOrder as any)?.technicianName || authResult.matchedWorkOrder?.assignedResponsiblePerson || 'Unassigned (Agent Detection)',
+      technicianAttributed:
+        (authResult.matchedWorkOrder as any)?.technicianName ||
+        authResult.matchedWorkOrder?.assignedResponsiblePerson ||
+        'Unassigned (Agent Detection)',
     };
 
-    setChangeEvents((prev) => [newChangeEvent, ...prev]);
+    try {
+      const saved = await createChangeEventApi(payload);
+      await updateAssetApi(asset.id, { customSpecs: newSpecs });
 
+      setAssets((prev) =>
+        prev.map((a) => (a.id === assetId ? { ...a, customSpecs: newSpecs } : a))
+      );
+      setChangeEvents((prev) => [saved, ...prev]);
+
+      appendAuditLog(
+        'Agent-Go-Daemon-v1.4',
+        'Go Endpoint Agent',
+        authResult.isAuthorized ? 'Authorized Hardware Change' : 'Unauthorized Hardware Mutation Alert',
+        'Asset',
+        asset.assetTag,
+        `${field} mutated from ${oldValue} to ${newValue}.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to record hardware change event.', 'error');
+    }
+  };
+
+  const handleUpdateChangeEvent = async (id: string, updated: Partial<ChangeEvent>) => {
+    const saved = await updateChangeEventApi(id, updated);
+    setChangeEvents((prev) => prev.map((c) => (c.id === id ? { ...c, ...saved } : c)));
+  };
+
+  const handleDeleteChangeEvent = async (id: string) => {
+    await deleteChangeEventApi(id);
+    setChangeEvents((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  // Rack CRUD Handlers
+  const handleAddRack = async (rackData: Omit<typeof racks[number], 'id'>) => {
+    const created = await createRackApi(rackData);
+    setRacks((prev) => [...prev, created]);
     appendAuditLog(
-      'Agent-Go-Daemon-v1.4',
-      'Go Endpoint Agent',
-      authResult.isAuthorized ? 'Authorized Hardware Change' : 'Unauthorized Hardware Mutation Alert',
-      'Asset',
-      asset.assetTag,
-      `${field} mutated from ${oldValue} to ${newValue}.`
+      currentUser?.username || 'admin@fccl.com.pk',
+      currentRole,
+      'Created Rack',
+      'Rack',
+      created.code || created.id,
+      `Created rack ${created.name} (${created.uHeight}U).`
+    );
+  };
+
+  const handleUpdateRack = async (id: string, updated: Partial<typeof racks[number]>) => {
+    const saved = await updateRackApi(id, updated);
+    setRacks((prev) => prev.map((r) => (r.id === id ? { ...r, ...saved } : r)));
+    appendAuditLog(
+      currentUser?.username || 'admin@fccl.com.pk',
+      currentRole,
+      'Updated Rack',
+      'Rack',
+      saved.code || id,
+      `Updated rack ${saved.name}.`
+    );
+  };
+
+  const handleDeleteRack = async (id: string) => {
+    await deleteRackApi(id);
+    setRacks((prev) => prev.filter((r) => r.id !== id));
+    setAssets((prev) =>
+      prev.map((a) =>
+        a.rackId === id
+          ? { ...a, rackId: undefined, rackUnitStart: undefined, rackUnitHeight: undefined, rackFace: undefined }
+          : a
+      )
+    );
+    appendAuditLog(
+      currentUser?.username || 'admin@fccl.com.pk',
+      currentRole,
+      'Deleted Rack',
+      'Rack',
+      id,
+      `Deleted rack ${id}.`
+    );
+  };
+
+  // Delete Spare Part
+  const handleDeleteStockItem = async (id: string) => {
+    const target = stockItems.find((s) => s.id === id);
+    await deleteStockItemApi(id);
+    setStockItems((prev) => prev.filter((s) => s.id !== id));
+    appendAuditLog(
+      currentUser?.username || 'store@fccl.com.pk',
+      currentRole,
+      'Deleted Spare Part',
+      'StockItem',
+      target?.sku || id,
+      `Deleted spare part ${target?.name || id}.`
     );
   };
 
   // Store Officer: Issue Spare Part
-  const handleIssueSpare = (
+  const handleIssueSpare = async (
     stockId: string,
     quantity: number,
     assetTag: string,
     reason: string
   ) => {
-    issueStockItemApi(stockId, quantity, assetTag, reason);
     const item = stockItems.find((s) => s.id === stockId);
     if (!item) return;
+
+    try {
+      await issueStockItemApi(stockId, quantity, assetTag, reason);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to issue spare part.', 'error');
+      return;
+    }
 
     const newStock = Math.max(0, item.currentStock - quantity);
     const newStatus = calculateStockHealth(newStock, item.minThreshold, item.reorderPoint);
@@ -643,10 +798,16 @@ export default function App() {
   };
 
   // Store Officer: Restock Item
-  const handleRestockItem = (stockId: string, quantity: number, poNumber: string, newMinThreshold?: number) => {
-    restockStockItemApi(stockId, quantity, poNumber, newMinThreshold);
+  const handleRestockItem = async (stockId: string, quantity: number, poNumber: string, newMinThreshold?: number) => {
     const item = stockItems.find((s) => s.id === stockId);
     if (!item) return;
+
+    try {
+      await restockStockItemApi(stockId, quantity, poNumber, newMinThreshold);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to restock spare part.', 'error');
+      return;
+    }
 
     const newStock = item.currentStock + quantity;
     const updatedThreshold = newMinThreshold !== undefined ? newMinThreshold : item.minThreshold;
@@ -682,7 +843,8 @@ export default function App() {
     const status = calculateStockHealth(newItem.currentStock, newItem.minThreshold, newItem.reorderPoint);
     const fullItem: StockItem = {
       ...newItem,
-      id: created?.id || `stk-${Date.now()}`,
+      ...created,
+      id: created.id,
       status,
       lastRestocked: new Date().toISOString().split('T')[0],
     };
@@ -725,7 +887,8 @@ export default function App() {
     const nextNum = assets.length + 1;
     const newAsset: Asset = {
       ...newAssetData,
-      id: created?.id || `ast-${Date.now()}`,
+      ...created,
+      id: created.id,
       deviceNumber: newAssetData.deviceNumber || nextNum,
       liveStatus: newAssetData.monitoringEnabled ? 'Online' : 'Unknown',
       lastHeartbeatUtc: newAssetData.monitoringEnabled ? new Date().toISOString() : undefined,
@@ -799,7 +962,8 @@ export default function App() {
     const created = await createVendorApi(vendorData);
     const newVendor: Vendor = {
       ...vendorData,
-      id: created?.id || `ven-${Date.now()}`,
+      ...created,
+      id: created.id,
     };
     setVendors((prev) => [...prev, newVendor]);
     appendAuditLog(
@@ -836,12 +1000,13 @@ export default function App() {
     }
 
     const created = await createWorkOrderApi(orderData);
-    const num = created?.workOrderNumber || `WO-HTR-2026-${Math.floor(Math.random() * 890 + 100)}`;
+    const num = created.workOrderNumber;
     const newOrder: WorkOrder = {
       ...orderData,
-      id: created?.id || `wo-${Date.now()}`,
+      ...created,
+      id: created.id,
       workOrderNumber: num,
-      createdAt: created?.createdAt || new Date().toISOString(),
+      createdAt: created.createdAt || new Date().toISOString(),
     };
 
     setWorkOrders((prev) => [newOrder, ...prev]);
@@ -871,9 +1036,16 @@ export default function App() {
   };
 
   // Update Work Order Status
-  const handleUpdateWorkOrderStatus = (orderId: string, status: WorkOrderStatus) => {
+  const handleUpdateWorkOrderStatus = async (orderId: string, status: WorkOrderStatus) => {
     const order = workOrders.find((w) => w.id === orderId);
     if (!order) return;
+
+    try {
+      await updateWorkOrderApi(orderId, { ...order, status });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update work order status.', 'error');
+      return;
+    }
 
     setWorkOrders((prev) =>
       prev.map((w) =>
@@ -897,14 +1069,10 @@ export default function App() {
     );
   };
 
-  // Physical Audit Finding Recording
-  const handleRecordAuditFinding = (findingData: Omit<AuditFinding, 'id' | 'scannedAt'>) => {
-    const newFinding: AuditFinding = {
-      ...findingData,
-      id: `af-${Date.now()}`,
-      scannedAt: new Date().toISOString(),
-    };
-    setAuditFindings((prev) => [newFinding, ...prev]);
+  // Physical Audit Finding Recording (persisted to AuditFindings table)
+  const handleRecordAuditFinding = async (findingData: Omit<AuditFinding, 'id' | 'scannedAt'>) => {
+    const saved = await createAuditFindingApi(findingData);
+    setAuditFindings((prev) => [saved, ...prev]);
 
     appendAuditLog(
       currentUser?.username || 'auditor@fccl.com.pk',
@@ -917,36 +1085,67 @@ export default function App() {
   };
 
   // Verify and correct audit finding
-  const handleVerifyAndCorrectFinding = (findingId: string) => {
+  const handleVerifyAndCorrectFinding = async (findingId: string) => {
     const finding = auditFindings.find((f) => f.id === findingId);
     if (!finding) return;
 
-    setAuditFindings((prev) =>
-      prev.map((f) =>
-        f.id === findingId ? { ...f, resolutionStatus: 'Verified & Corrected' } : f
-      )
-    );
+    try {
+      const saved = await updateAuditFindingApi(findingId, {
+        resolutionStatus: 'Verified & Corrected',
+        scannedLocation: finding.scannedLocation,
+        scannedStatus: finding.scannedStatus,
+      });
 
-    setAssets((prev) =>
-      prev.map((a) =>
-        a.assetTag === finding.assetTag
-          ? {
-            ...a,
-            locationRoom: finding.scannedLocation,
-            status: finding.scannedStatus,
-          }
-          : a
-      )
-    );
+      setAuditFindings((prev) =>
+        prev.map((f) => (f.id === findingId ? { ...f, ...saved, resolutionStatus: 'Verified & Corrected' } : f))
+      );
 
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Approved Audit Discrepancy Correction',
-      'Asset',
-      finding.assetTag,
-      `Corrected master inventory for ${finding.assetTag} based on physical audit.`
-    );
+      setAssets((prev) =>
+        prev.map((a) =>
+          a.assetTag === finding.assetTag
+            ? {
+              ...a,
+              locationRoom: finding.scannedLocation,
+              status: finding.scannedStatus,
+            }
+            : a
+        )
+      );
+
+      appendAuditLog(
+        currentUser?.username || 'admin@fccl.com.pk',
+        currentRole,
+        'Approved Audit Discrepancy Correction',
+        'Asset',
+        finding.assetTag,
+        `Corrected master inventory for ${finding.assetTag} based on physical audit.`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to approve audit finding.', 'error');
+    }
+  };
+
+  const handleUpdateAuditFindingStatus = async (
+    findingId: string,
+    resolutionStatus: AuditFinding['resolutionStatus']
+  ) => {
+    try {
+      const saved = await updateAuditFindingApi(findingId, { resolutionStatus });
+      setAuditFindings((prev) =>
+        prev.map((f) => (f.id === findingId ? { ...f, ...saved } : f))
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update audit finding.', 'error');
+    }
+  };
+
+  const handleDeleteAuditFinding = async (findingId: string) => {
+    try {
+      await deleteAuditFindingApi(findingId);
+      setAuditFindings((prev) => prev.filter((f) => f.id !== findingId));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete audit finding.', 'error');
+    }
   };
 
   // Tamper simulation for cryptographic audit demo
@@ -995,7 +1194,10 @@ export default function App() {
         currentRole={currentRole}
         pktTime={pktTime}
         currentUserName={currentUser.fullName}
-        onSignOut={() => setCurrentUser(null)}
+        onSignOut={() => {
+          localStorage.removeItem('fccl_jwt_token');
+          setCurrentUser(null);
+        }}
         onGoBack={handleGoBack}
         canGoBack={navHistory.length > 0}
       />
@@ -1028,7 +1230,7 @@ export default function App() {
             <span className="text-slate-500">•</span>
             <span className="text-slate-400">
               {backendStatus?.connected
-                ? '.NET 9 Engine (Port 5140) • db.json File Persistence Active'
+                ? '.NET 9 Engine • MySQL Persistence Active'
                 : 'Local mock fallback active'}
             </span>
           </div>
@@ -1199,6 +1401,7 @@ export default function App() {
                   onRestockItem={handleRestockItem}
                   onAddNewStockItem={handleAddNewStockItem}
                   onUpdateStockItem={handleUpdateStockItem}
+                  onDeleteStockItem={handleDeleteStockItem}
                   onSaveCategory={handleSaveCategory}
                   onNavigateToVendor={(vId) => {
                     setSelectedVendorForDetail(vId);
@@ -1241,6 +1444,26 @@ export default function App() {
                   plants={plants}
                   selectedPlant={selectedPlant}
                   onInspectAsset={() => navigateTo('assets')}
+                  onAddRack={handleAddRack}
+                  onUpdateRack={handleUpdateRack}
+                  onDeleteRack={handleDeleteRack}
+                />
+              </div>
+            )}
+
+            {visitedTabs.includes('telemetry') && (
+              <div className={activeTab === 'telemetry' ? '' : 'hidden'}>
+                <LiveMonitoringBoard
+                  assets={assets}
+                  plants={plants}
+                  changeEvents={changeEvents}
+                  workOrders={workOrders}
+                  selectedPlant={selectedPlant}
+                  onSimulateHeartbeat={handleSimulateHeartbeat}
+                  onSimulateDisconnect={handleSimulateDisconnect}
+                  onSimulateHardwareChange={handleSimulateHardwareChange}
+                  onUpdateChangeEvent={handleUpdateChangeEvent}
+                  onDeleteChangeEvent={handleDeleteChangeEvent}
                 />
               </div>
             )}
@@ -1294,6 +1517,8 @@ export default function App() {
         auditFindings={auditFindings}
         onRecordFinding={handleRecordAuditFinding}
         onVerifyAndCorrect={handleVerifyAndCorrectFinding}
+        onUpdateFindingStatus={handleUpdateAuditFindingStatus}
+        onDeleteFinding={handleDeleteAuditFinding}
       />
 
 

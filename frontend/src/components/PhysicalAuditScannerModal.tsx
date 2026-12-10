@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Asset,
   AuditFinding,
   Plant,
-  PlantId,
   AssetLifecycleStatus,
 } from '../types/inventory.ts';
 import { formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
@@ -12,11 +11,9 @@ import {
   Scan,
   CheckCircle2,
   AlertTriangle,
-  Building,
-  RotateCcw,
   X,
-  MapPin,
   ClipboardCheck,
+  Trash2,
 } from 'lucide-react';
 
 interface PhysicalAuditScannerModalProps {
@@ -25,54 +22,72 @@ interface PhysicalAuditScannerModalProps {
   assets: Asset[];
   plants: Plant[];
   auditFindings: AuditFinding[];
-  onRecordFinding: (finding: Omit<AuditFinding, 'id' | 'scannedAt'>) => void;
-  onVerifyAndCorrect: (findingId: string) => void;
+  onRecordFinding: (finding: Omit<AuditFinding, 'id' | 'scannedAt'>) => Promise<void> | void;
+  onVerifyAndCorrect: (findingId: string) => Promise<void> | void;
+  onUpdateFindingStatus?: (findingId: string, resolutionStatus: AuditFinding['resolutionStatus']) => Promise<void>;
+  onDeleteFinding?: (findingId: string) => Promise<void>;
 }
 
 export const PhysicalAuditScannerModal: React.FC<PhysicalAuditScannerModalProps> = ({
   isOpen,
   onClose,
   assets,
-  plants,
   auditFindings,
   onRecordFinding,
   onVerifyAndCorrect,
+  onUpdateFindingStatus,
+  onDeleteFinding,
 }) => {
-  if (!isOpen) return null;
-
   const [activeTab, setActiveTab] = useState<'scan' | 'findings'>('scan');
-  const [selectedTag, setSelectedTag] = useState<string>(assets[0]?.assetTag || '');
+  const [selectedTag, setSelectedTag] = useState<string>(assets[0]?.assetTag || 'AST-ROGUE-99999');
   const [observedLocation, setObservedLocation] = useState<string>('Store & Spare Receiving Bay');
   const [observedStatus, setObservedStatus] = useState<AssetLifecycleStatus>('In Use');
+  const [findingError, setFindingError] = useState<string | null>(null);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [lastScanResult, setLastScanResult] = useState<{
     matched: boolean;
     tag: string;
     details: string;
   } | null>(null);
 
+  useEffect(() => {
+    if (assets.length > 0 && !assets.some((a) => a.assetTag === selectedTag) && selectedTag !== 'AST-ROGUE-99999') {
+      setSelectedTag(assets[0].assetTag);
+    }
+  }, [assets, selectedTag]);
+
+  if (!isOpen) return null;
+
   const matchedAsset = assets.find((a) => a.assetTag === selectedTag);
 
-  const handleExecuteScan = (e: React.FormEvent) => {
+  const handleExecuteScan = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFindingError(null);
     if (!matchedAsset) {
-      // Unregistered asset
-      onRecordFinding({
-        sessionId: 'AUD-HTR-2026-Q3',
-        assetTag: selectedTag,
-        plantId: 'plant-1',
-        expectedLocation: 'Unknown',
-        scannedLocation: observedLocation,
-        expectedStatus: 'Spare',
-        scannedStatus: observedStatus,
-        discrepancyType: 'Unregistered Asset',
-        resolutionStatus: 'Pending Review',
-        notes: 'Tag scanned during plant floor walk-through not present in master inventory.',
-      });
-      setLastScanResult({
-        matched: false,
-        tag: selectedTag,
-        details: 'Unregistered tag! Finding recorded for Plant Administrator audit review.',
-      });
+      setIsProcessing(true);
+      try {
+        await onRecordFinding({
+          sessionId: 'AUD-HTR-2026-Q3',
+          assetTag: selectedTag,
+          plantId: 'plant-1',
+          expectedLocation: 'Unknown',
+          scannedLocation: observedLocation,
+          expectedStatus: 'Spare',
+          scannedStatus: observedStatus,
+          discrepancyType: 'Unregistered Asset',
+          resolutionStatus: 'Pending Review',
+          notes: 'Tag scanned during plant floor walk-through not present in master inventory.',
+        });
+        setLastScanResult({
+          matched: false,
+          tag: selectedTag,
+          details: 'Unregistered tag! Finding recorded to MySQL for Plant Administrator audit review.',
+        });
+      } catch (err) {
+        setFindingError(err instanceof Error ? err.message : 'Failed to record audit finding.');
+      } finally {
+        setIsProcessing(false);
+      }
       return;
     }
 
@@ -87,24 +102,31 @@ export const PhysicalAuditScannerModal: React.FC<PhysicalAuditScannerModalProps>
       });
     } else {
       const discrepancy = isLocationMismatch ? 'Location Mismatch' : 'Status Mismatch';
-      onRecordFinding({
-        sessionId: 'AUD-HTR-2026-Q3',
-        assetTag: matchedAsset.assetTag,
-        plantId: matchedAsset.plantId,
-        expectedLocation: matchedAsset.locationRoom,
-        scannedLocation: observedLocation,
-        expectedStatus: matchedAsset.status,
-        scannedStatus: observedStatus,
-        discrepancyType: discrepancy,
-        resolutionStatus: 'Pending Review',
-        notes: `Physical walk-through discrepancy: expected [${matchedAsset.locationRoom} / ${matchedAsset.status}], scanned [${observedLocation} / ${observedStatus}].`,
-      });
+      setIsProcessing(true);
+      try {
+        await onRecordFinding({
+          sessionId: 'AUD-HTR-2026-Q3',
+          assetTag: matchedAsset.assetTag,
+          plantId: matchedAsset.plantId,
+          expectedLocation: matchedAsset.locationRoom,
+          scannedLocation: observedLocation,
+          expectedStatus: matchedAsset.status,
+          scannedStatus: observedStatus,
+          discrepancyType: discrepancy,
+          resolutionStatus: 'Pending Review',
+          notes: `Physical walk-through discrepancy: expected [${matchedAsset.locationRoom} / ${matchedAsset.status}], scanned [${observedLocation} / ${observedStatus}].`,
+        });
 
-      setLastScanResult({
-        matched: false,
-        tag: matchedAsset.assetTag,
-        details: `Discrepancy logged: ${discrepancy}. Finding created for Plant Admin review without silent database overwrite.`,
-      });
+        setLastScanResult({
+          matched: false,
+          tag: matchedAsset.assetTag,
+          details: `Discrepancy logged: ${discrepancy}. Finding saved to MySQL for Plant Admin review.`,
+        });
+      } catch (err) {
+        setFindingError(err instanceof Error ? err.message : 'Failed to record audit finding.');
+      } finally {
+        setIsProcessing(false);
+      }
     }
   };
 
@@ -237,12 +259,19 @@ export const PhysicalAuditScannerModal: React.FC<PhysicalAuditScannerModalProps>
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                  disabled={isProcessing}
+                  className="px-4 py-1.5 rounded bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 >
-                  Record Audit Verification
+                  {isProcessing ? 'Saving...' : 'Record Audit Verification'}
                 </button>
               </div>
             </form>
+
+            {findingError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
+                {findingError}
+              </div>
+            )}
 
             {/* Scan Feedback Banner */}
             {lastScanResult && (
@@ -301,20 +330,45 @@ export const PhysicalAuditScannerModal: React.FC<PhysicalAuditScannerModalProps>
                       Scanned: <strong className="text-slate-800">{finding.scannedLocation}</strong> ({finding.scannedStatus})
                     </div>
 
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-[11px]">
+                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/60 text-[11px] gap-2 flex-wrap">
                       <span className="text-slate-400">{formatPKT(finding.scannedAt)}</span>
-                      {finding.resolutionStatus === 'Pending Review' ? (
-                        <button
-                          onClick={() => onVerifyAndCorrect(finding.id)}
-                          className="text-[11px] font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-100 px-2.5 py-0.5 rounded transition-colors"
-                        >
-                          Approve Correction
-                        </button>
-                      ) : (
-                        <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3" /> Resolved
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {finding.resolutionStatus === 'Pending Review' || finding.resolutionStatus === 'Escalated' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onVerifyAndCorrect(finding.id)}
+                              className="text-[11px] font-semibold text-slate-900 bg-white border border-slate-300 hover:bg-slate-100 px-2.5 py-0.5 rounded transition-colors cursor-pointer"
+                            >
+                              Approve Correction
+                            </button>
+                            {onUpdateFindingStatus && finding.resolutionStatus !== 'Escalated' && (
+                              <button
+                                type="button"
+                                onClick={() => onUpdateFindingStatus(finding.id, 'Escalated')}
+                                className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 px-2 py-0.5 rounded transition-colors cursor-pointer"
+                              >
+                                Escalate
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" /> Resolved
+                          </span>
+                        )}
+                        {onDeleteFinding && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteFinding(finding.id)}
+                            aria-label={`Delete audit finding ${finding.id}`}
+                            className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 px-2 py-0.5 rounded inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}

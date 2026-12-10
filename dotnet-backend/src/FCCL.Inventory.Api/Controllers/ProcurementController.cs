@@ -45,24 +45,24 @@ public class ProcurementController : ControllerBase
             return BadRequest(new { error = "Purchase Request title is required." });
         }
 
-        pr.PrNumber = $"PR-{DateTime.UtcNow.Year}-{new Random().Next(1000, 9999)}";
+        if (string.IsNullOrWhiteSpace(pr.PrNumber))
+        {
+            pr.PrNumber = $"PR-{DateTime.UtcNow.Year}-{Random.Shared.Next(1000, 9999)}";
+        }
         pr.CreatedAt = DateTime.UtcNow;
-        pr.Status = "Pending Approval";
-        pr.PlantId = _currentUser.PlantIds.FirstOrDefault(); // Assign to first plant if not specified, or handle properly
+        if (string.IsNullOrWhiteSpace(pr.Status))
+        {
+            pr.Status = "Pending Approval";
+        }
+        pr.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, pr.PlantId);
 
         _db.PurchaseRequests.Add(pr);
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Created Purchase Request",
-            EntityType = "PurchaseRequest",
-            EntityId = pr.Id,
-            ChangeSummary = $"Created PR {pr.PrNumber}"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Created Purchase Request", "PurchaseRequest", pr.Id, pr.PlantId,
+            $"Created PR {pr.PrNumber}");
         await _db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetPurchaseRequests), new { id = pr.Id }, pr);
@@ -71,9 +71,13 @@ public class ProcurementController : ControllerBase
     [HttpDelete("prs/{id}")]
     public async Task<IActionResult> DeletePurchaseRequest(string id)
     {
-        var pr = await _db.PurchaseRequests.FirstOrDefaultAsync(p => p.Id.ToString() == id || p.PrNumber == id);
+        var pr = await FindPrAsync(id);
         if (pr == null) return NotFound(new { error = $"Purchase Request '{id}' not found." });
 
+        if (pr.Items.Count > 0)
+        {
+            _db.PurchaseOrderItems.RemoveRange(pr.Items);
+        }
         _db.PurchaseRequests.Remove(pr);
         await _db.SaveChangesAsync();
         return NoContent();
@@ -82,25 +86,29 @@ public class ProcurementController : ControllerBase
     [HttpPost("prs/{id}/approve")]
     public async Task<IActionResult> ApprovePurchaseRequest(string id, [FromBody] ApproveRequest request)
     {
-        var pr = await _db.PurchaseRequests.FirstOrDefaultAsync(p => p.Id.ToString() == id || p.PrNumber == id);
+        var pr = await FindPrAsync(id);
         if (pr == null) return NotFound(new { error = $"Purchase Request '{id}' not found." });
 
-        pr.Status = request.Decision ?? "Approved";
+        pr.Status = string.IsNullOrWhiteSpace(request.Decision) ? "Approved" : request.Decision;
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Approved Purchase Request",
-            EntityType = "PurchaseRequest",
-            EntityId = pr.Id,
-            ChangeSummary = $"Approved PR {pr.PrNumber} with decision: {request.Decision}"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Approved Purchase Request", "PurchaseRequest", pr.Id, pr.PlantId,
+            $"Approved PR {pr.PrNumber} with decision: {pr.Status}");
         await _db.SaveChangesAsync();
 
         return Ok(pr);
+    }
+
+    private async Task<PurchaseRequest?> FindPrAsync(string id)
+    {
+        if (int.TryParse(id, out int intId))
+        {
+            var byId = await _db.PurchaseRequests.Include(p => p.Items).FirstOrDefaultAsync(p => p.Id == intId);
+            if (byId != null) return byId;
+        }
+        return await _db.PurchaseRequests.Include(p => p.Items).FirstOrDefaultAsync(p => p.PrNumber == id);
     }
 
     [HttpGet("pos")]
@@ -121,23 +129,82 @@ public class ProcurementController : ControllerBase
     }
 
     [HttpPost("pos")]
-    public async Task<IActionResult> CreatePurchaseOrder([FromBody] PurchaseOrder po)
+    public async Task<IActionResult> CreatePurchaseOrder([FromBody] CreatePoRequest request)
     {
-        var pr = await _db.PurchaseRequests.Include(p => p.Items).FirstOrDefaultAsync(p => p.Id == po.PrId);
-        if (pr == null || pr.Status != "Approved") return BadRequest(new { error = "Invalid or unapproved PR." });
+        PurchaseRequest? pr = null;
+        if (!string.IsNullOrWhiteSpace(request.PrId))
+        {
+            pr = await FindPrAsync(request.PrId);
+        }
+        if (pr == null || !string.Equals(pr.Status, "Approved", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new { error = "Invalid or unapproved PR." });
+        }
 
-        if (await _db.PurchaseOrders.AnyAsync(p => p.PrId == pr.Id)) return Conflict(new { error = "PO already exists for this PR." });
+        if (await _db.PurchaseOrders.AnyAsync(p => p.PrId == pr.Id))
+        {
+            return Conflict(new { error = "PO already exists for this PR." });
+        }
 
-        po.OrderNo = $"PO-{DateTime.UtcNow.Year}-{new Random().Next(100, 999)}";
-        po.IssuedAt = DateTime.UtcNow;
-        po.Status = "Issued";
-        po.OrderStatus = "Issued";
-        po.PlantId = pr.PlantId;
+        Vendor? vendor = null;
+        if (!string.IsNullOrWhiteSpace(request.VendorId))
+        {
+            if (int.TryParse(request.VendorId, out int vId))
+            {
+                vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == vId);
+            }
+            if (vendor == null)
+            {
+                vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Code == request.VendorId);
+            }
+        }
+        vendor ??= await _db.Vendors.FirstOrDefaultAsync();
+        if (vendor == null)
+        {
+            vendor = new Vendor
+            {
+                Code = string.IsNullOrWhiteSpace(request.VendorId) ? "VEN-DEFAULT" : request.VendorId,
+                Name = string.IsNullOrWhiteSpace(request.VendorName) ? "Default Supplier" : request.VendorName
+            };
+            _db.Vendors.Add(vendor);
+            await _db.SaveChangesAsync();
+        }
+
+        var po = new PurchaseOrder
+        {
+            OrderNo = string.IsNullOrWhiteSpace(request.OrderNo)
+                ? $"PO-{DateTime.UtcNow.Year}-{Random.Shared.Next(100, 999)}"
+                : request.OrderNo,
+            PrId = pr.Id,
+            PurchaseRequest = pr,
+            PrNumber = pr.PrNumber,
+            VendorId = vendor.Id,
+            VendorName = string.IsNullOrWhiteSpace(request.VendorName) ? vendor.Name : request.VendorName,
+            IssuedBy = string.IsNullOrWhiteSpace(request.IssuedBy) ? "System Administrator" : request.IssuedBy,
+            IssuedAt = DateTime.UtcNow,
+            Status = "Started",
+            OrderStatus = "Started",
+            TotalPKR = request.TotalPKR > 0 ? request.TotalPKR : pr.TotalEstimatedCostPKR,
+            PlantId = pr.PlantId,
+            Items = pr.Items.Select(i => new PurchaseOrderItem
+            {
+                Description = i.Description,
+                Quantity = i.Quantity,
+                UnitCost = i.UnitCost,
+                Category = i.Category
+            }).ToList()
+        };
 
         _db.PurchaseOrders.Add(po);
-        pr.Status = "PO Issued";
+        pr.Status = "Converted to PO";
 
         await _db.SaveChangesAsync();
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Created Purchase Order", "PurchaseOrder", po.Id, po.PlantId,
+            $"Created PO {po.OrderNo} from PR {pr.PrNumber}");
+        await _db.SaveChangesAsync();
+
         return CreatedAtAction(nameof(GetPurchaseOrders), new { id = po.Id }, po);
     }
 
@@ -149,6 +216,7 @@ public class ProcurementController : ControllerBase
 
         po.Status = updatedPo.Status;
         po.OrderStatus = updatedPo.OrderStatus;
+        if (updatedPo.TotalPKR > 0) po.TotalPKR = updatedPo.TotalPKR;
 
         await _db.SaveChangesAsync();
         return Ok(po);
@@ -166,26 +234,39 @@ public class ProcurementController : ControllerBase
     }
 
     [HttpPost("pos/{id}/complete")]
-    public async Task<IActionResult> CompletePurchaseOrder(int id)
+    public async Task<IActionResult> CompletePurchaseOrder(string id, [FromBody] CompletePoRequest? request = null)
     {
-        var po = await _db.PurchaseOrders.Include(p => p.Items).FirstOrDefaultAsync(p => p.Id == id);
+        PurchaseOrder? po = null;
+        if (int.TryParse(id, out int intId))
+        {
+            po = await _db.PurchaseOrders.Include(p => p.Items).FirstOrDefaultAsync(p => p.Id == intId);
+        }
+        if (po == null)
+        {
+            po = await _db.PurchaseOrders.Include(p => p.Items).FirstOrDefaultAsync(p => p.OrderNo == id);
+        }
         if (po == null) return NotFound();
 
         po.Status = "Completed";
         po.OrderStatus = "Completed";
 
-        // Auto-induct assets
-        foreach(var item in po.Items)
+        if (request?.SkipAutoInduct != true)
         {
-            for(int i = 0; i < item.Quantity; i++)
+            foreach (var item in po.Items)
             {
-                _db.Assets.Add(new Asset
+                for (int i = 0; i < item.Quantity; i++)
                 {
-                    AssetTag = $"AST-{DateTime.UtcNow.Year}-{new Random().Next(10000, 99999)}",
-                    Model = item.Description,
-                    PlantId = po.PlantId,
-                    Status = AssetStatus.InStock
-                });
+                    _db.Assets.Add(new Asset
+                    {
+                        AssetTag = $"AST-{DateTime.UtcNow.Year}-{Random.Shared.Next(10000, 99999)}",
+                        Model = item.Description,
+                        Type = string.IsNullOrWhiteSpace(item.Category) ? "Server" : item.Category,
+                        PlantId = po.PlantId,
+                        Status = AssetStatus.InStock,
+                        PurchaseDate = DateTime.UtcNow,
+                        PurchaseCost = item.UnitCost
+                    });
+                }
             }
         }
 
@@ -200,3 +281,13 @@ public class ApproveRequest
     public string? Comments { get; set; }
     public string? DecidedBy { get; set; }
 }
+
+public record CreatePoRequest(
+    string? PrId,
+    string? VendorId,
+    string? VendorName,
+    string? OrderNo,
+    string? IssuedBy,
+    decimal TotalPKR);
+
+public record CompletePoRequest(string? CompletedBy, bool SkipAutoInduct);

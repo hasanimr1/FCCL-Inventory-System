@@ -82,25 +82,25 @@ public class WorkOrdersController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(workOrder.WorkOrderNumber))
         {
-            workOrder.WorkOrderNumber = $"WO-HTR-{DateTime.UtcNow.Year}-{new Random().Next(100, 999)}";
+            workOrder.WorkOrderNumber = $"WO-HTR-{DateTime.UtcNow.Year}-{Random.Shared.Next(100, 999)}";
         }
 
         workOrder.DateReported = DateTime.UtcNow;
+        workOrder.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, workOrder.PlantId);
+
+        if (workOrder.AssetId.HasValue &&
+            (workOrder.AssetId.Value <= 0 || !await _db.Assets.AnyAsync(a => a.Id == workOrder.AssetId.Value)))
+        {
+            workOrder.AssetId = null;
+        }
 
         _db.WorkOrders.Add(workOrder);
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Created Work Order",
-            EntityType = "WorkOrder",
-            EntityId = workOrder.Id,
-            PlantId = workOrder.PlantId,
-            ChangeSummary = $"Created work order {workOrder.WorkOrderNumber}: \"{workOrder.Description}\" (Status: {workOrder.Status})"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Created Work Order", "WorkOrder", workOrder.Id, workOrder.PlantId,
+            $"Created work order {workOrder.WorkOrderNumber}: \"{workOrder.Description}\" (Status: {workOrder.Status})");
         await _db.SaveChangesAsync();
 
         _notifications.NotifyEvent(
@@ -131,28 +131,23 @@ public class WorkOrdersController : ControllerBase
             return NotFound(new { error = $"Work order with id or number '{id}' not found." });
         }
 
-        // Apply updates
-        existingOrder.Description = updatedWorkOrder.Description;
+        if (!string.IsNullOrWhiteSpace(updatedWorkOrder.Description))
+            existingOrder.Description = updatedWorkOrder.Description;
         existingOrder.Status = updatedWorkOrder.Status;
         existingOrder.Priority = updatedWorkOrder.Priority;
-        existingOrder.WorkPerformed = updatedWorkOrder.WorkPerformed;
-        existingOrder.PartsUsed = updatedWorkOrder.PartsUsed;
+        if (updatedWorkOrder.WorkPerformed != null)
+            existingOrder.WorkPerformed = updatedWorkOrder.WorkPerformed;
+        if (updatedWorkOrder.PartsUsed != null)
+            existingOrder.PartsUsed = updatedWorkOrder.PartsUsed;
         existingOrder.TimeSpent = updatedWorkOrder.TimeSpent;
         existingOrder.Cost = updatedWorkOrder.Cost;
 
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Updated Work Order",
-            EntityType = "WorkOrder",
-            EntityId = existingOrder.Id,
-            PlantId = existingOrder.PlantId,
-            ChangeSummary = $"Updated work order {existingOrder.WorkOrderNumber} (Status: {existingOrder.Status})"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Updated Work Order", "WorkOrder", existingOrder.Id, existingOrder.PlantId,
+            $"Updated work order {existingOrder.WorkOrderNumber} (Status: {existingOrder.Status})");
         await _db.SaveChangesAsync();
 
         _notifications.NotifyEvent(

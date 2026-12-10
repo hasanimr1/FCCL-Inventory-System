@@ -13,6 +13,7 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
+  Trash2,
 } from 'lucide-react';
 import {
   ManagedUserRecord,
@@ -21,6 +22,7 @@ import {
   createUserApi,
   updateUserApi,
   updateUserStatusApi,
+  deleteUserApi,
   fetchNotificationLogsApi,
 } from '../utils/apiService.ts';
 import { useDebouncedValue } from '../utils/useDebouncedValue.ts';
@@ -79,6 +81,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     nextStatus: 'Active' | 'Inactive';
     unlock?: boolean;
   } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ManagedUserRecord | null>(null);
 
   const loadUsers = useCallback(
     async (signal?: AbortSignal) => {
@@ -234,6 +237,22 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       setBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Failed to update user status.',
+      });
+    }
+  };
+
+  const executeDeleteUser = async () => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (!target) return;
+    try {
+      await deleteUserApi(target.id);
+      setBanner({ type: 'success', text: `User "${target.username}" deleted.` });
+      await loadUsers();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to delete user.',
       });
     }
   };
@@ -486,19 +505,30 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                           )}
 
                           {!isSelf && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setStatusConfirmTarget({
-                                  user: u,
-                                  nextStatus: u.status === 'Inactive' ? 'Active' : 'Inactive',
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
-                            >
-                              <Power className="w-3 h-3" />
-                              <span>{u.status === 'Inactive' ? 'Activate' : 'Deactivate'}</span>
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setStatusConfirmTarget({
+                                    user: u,
+                                    nextStatus: u.status === 'Inactive' ? 'Active' : 'Inactive',
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <Power className="w-3 h-3" />
+                                <span>{u.status === 'Inactive' ? 'Activate' : 'Deactivate'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(u)}
+                                aria-label={`Delete user ${u.username}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -687,6 +717,17 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         variant="warning"
         onConfirm={executeStatusConfirm}
         onDismiss={() => setStatusConfirmTarget(null)}
+      />
+      {/* Delete User Confirmation */}
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        title="Confirm User Deletion"
+        message={`Permanently delete user "${deleteTarget?.username}"? This cannot be undone.`}
+        confirmLabel="Delete"
+        dismissLabel="Cancel"
+        variant="warning"
+        onConfirm={executeDeleteUser}
+        onDismiss={() => setDeleteTarget(null)}
       />
     </div>
   );

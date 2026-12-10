@@ -10,4 +10,6 @@ public class ApplicationUser : IdentityUser
     public bool IsActive { get; set; } = true;
     public int FailedAttempts { get; set; }
     public DateTime? LockedUntil { get; set; }
+    public string PinSalt { get; set; } = string.Empty;
+    public string PinDigitHashesJson { get; set; } = string.Empty;
 }

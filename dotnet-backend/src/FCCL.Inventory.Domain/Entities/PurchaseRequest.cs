@@ -12,6 +12,6 @@ public class PurchaseRequest : IPlantScoped
     public string? TargetVendorId { get; set; }
     public decimal TotalEstimatedCostPKR { get; set; }
     public Guid PlantId { get; set; }
-    public Plant Plant { get; set; } = null!;
+    public Plant? Plant { get; set; }
     public List<PurchaseOrderItem> Items { get; set; } = new();
 }

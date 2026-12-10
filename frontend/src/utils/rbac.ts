@@ -36,7 +36,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
     role: 'System Admin',
     displayName: 'System Admin',
     description: 'Highest-level system authority.',
-    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers', 'audit', 'users'],
+    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'telemetry', 'workorders', 'suppliers', 'audit', 'users'],
     permissions: [
       'VIEW_OVERVIEW',
       'VIEW_ASSETS',
@@ -65,7 +65,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
     role: 'Admin',
     displayName: 'Admin',
     description: 'Plant-level operational management, inventory control, and work order tracking.',
-    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers'],
+    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'telemetry', 'workorders', 'suppliers'],
     permissions: [
       'VIEW_OVERVIEW',
       'VIEW_ASSETS',
@@ -101,7 +101,7 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
     role: 'Auditor',
     displayName: 'Auditor',
     description: 'Independent audit scrutiny: read-only access to asset registry, suppliers, orders, and tamper-evident audit logs.',
-    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers', 'audit'],
+    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'telemetry', 'workorders', 'suppliers', 'audit'],
     permissions: [
       'VIEW_OVERVIEW',
       'VIEW_ASSETS',

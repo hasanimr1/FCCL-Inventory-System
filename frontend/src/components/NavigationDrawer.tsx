@@ -104,6 +104,12 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
       icon: Layers,
     },
     {
+      id: 'telemetry',
+      name: 'Live Telemetry & Changes',
+      subtitle: 'Device heartbeats & hardware mutation events',
+      icon: Activity,
+    },
+    {
       id: 'workorders',
       name: 'Work Orders',
       subtitle: 'Maintenance requests & technician logs',

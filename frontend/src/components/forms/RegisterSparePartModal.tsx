@@ -18,6 +18,7 @@ interface RegisterSparePartModalProps {
   onRegisterSparePart: (item: Omit<StockItem, 'id' | 'status' | 'lastRestocked'>) => Promise<void> | void;
   onUpdateSparePart?: (id: string, updatedFields: Partial<StockItem>) => Promise<void> | void;
   onOpenCreateCategory?: () => void;
+  initialEditingPart?: StockItem | null;
 }
 
 interface POSpareEntry {
@@ -40,6 +41,7 @@ export const RegisterSparePartModal: React.FC<RegisterSparePartModalProps> = ({
   onRegisterSparePart,
   onUpdateSparePart,
   onOpenCreateCategory,
+  initialEditingPart = null,
 }) => {
   const [selectedPoNo, setSelectedPoNo] = useState<string>('');
   const [isPoMode, setIsPoMode] = useState(false);
@@ -82,10 +84,12 @@ export const RegisterSparePartModal: React.FC<RegisterSparePartModalProps> = ({
   const generateNewPartNo = () => `SP-${Math.floor(1000 + Math.random() * 9000)}`;
 
   useEffect(() => {
-    if (isOpen && !editingPartId) {
+    if (isOpen && initialEditingPart) {
+      handleSelectExistingSpare(initialEditingPart);
+    } else if (isOpen && !editingPartId) {
       setPartModelNo(generateNewPartNo());
     }
-  }, [isOpen, editingPartId]);
+  }, [isOpen, initialEditingPart]);
 
   useEffect(() => {
     if (selectedPoNo) {

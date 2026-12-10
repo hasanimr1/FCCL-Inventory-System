@@ -11,6 +11,10 @@ import {
   AuditLog,
   AssetLifecycleStatus,
   WorkOrderStatus,
+  WorkOrderPriority,
+  Rack,
+  ChangeEvent,
+  AuditFinding,
 } from '../types/inventory.ts';
 import {
   INITIAL_ASSETS,
@@ -19,15 +23,38 @@ import {
   INITIAL_PURCHASE_ORDERS,
   INITIAL_STOCK_ITEMS,
   INITIAL_VENDORS,
+  INITIAL_RACKS,
+  INITIAL_CHANGE_EVENTS,
+  INITIAL_AUDIT_FINDINGS,
 } from '../../../mock-backend/data/mockInventoryData.ts';
 import {
-  INITIAL_USERS,
   generatePositionChallenge,
   verifyPartialPassword,
   VerificationResult,
 } from './authService.ts';
 
 const API_BASE = '/api';
+const ZERO_GUID = '00000000-0000-0000-0000-000000000000';
+const GUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function toValidGuid(val: unknown): string {
+  return typeof val === 'string' && GUID_REGEX.test(val) ? val : ZERO_GUID;
+}
+
+async function readErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return `${fallback} (${res.status})`;
+    try {
+      const parsed = JSON.parse(text);
+      return parsed.error || parsed.message || parsed.title || `${fallback} (${res.status})`;
+    } catch {
+      return `${fallback} (${res.status}): ${text.slice(0, 140)}`;
+    }
+  } catch {
+    return `${fallback} (${res.status})`;
+  }
+}
 
 export function getAuthHeaders(): Record<string, string> {
   const token = typeof window !== 'undefined' ? localStorage.getItem('fccl_jwt_token') : null;
@@ -46,7 +73,7 @@ export interface BackendStatus {
 }
 
 /**
- * Check connectivity to the standalone .NET 9 Backend with db.json persistence
+ * Check connectivity to the .NET 9 Backend with MySQL persistence
  */
 export async function checkBackendHealth(): Promise<BackendStatus> {
   try {
@@ -56,10 +83,10 @@ export async function checkBackendHealth(): Promise<BackendStatus> {
         connected: true,
         dotnetBackend: true,
         mockBackend: false,
-        message: 'Connected to .NET 9 Core Engine (Port 5140) • MySQL Persistence Active',
+        message: 'Connected to .NET 9 Core Engine • MySQL Persistence Active',
       };
     }
-  } catch (err) {
+  } catch {
     // Offline or network error
   }
   return {
@@ -110,19 +137,28 @@ function mapBackendAsset(item: any): Asset {
     try {
       customSpecs = JSON.parse(item.customSpecifications);
     } catch {
-      customSpecs = undefined;
+      customSpecs = {};
     }
   }
 
   return {
     ...item,
-    id: item.id ? String(item.id) : item.assetTag,
+    id: item.id !== undefined && item.id !== null ? String(item.id) : item.assetTag,
     plantId: 'plant-1',
     category: item.category || item.type || 'Server',
+    vendorId: item.vendorId || item.vendor || 'ven-1',
     costPKR: item.costPKR ?? item.purchaseCost ?? 0,
     locationRoom: item.locationRoom || item.location || 'Main Facility',
-    warrantyEnd: item.warrantyEnd || item.warrantyEndDate || '',
-    customSpecs,
+    purchaseDate: item.purchaseDate ? String(item.purchaseDate).split('T')[0] : '',
+    warrantyEnd: item.warrantyEndDate
+      ? String(item.warrantyEndDate).split('T')[0]
+      : (item.warrantyEnd || ''),
+    assignedEmployeeId: item.assignedEmployeeId ? String(item.assignedEmployeeId) : undefined,
+    rackId: item.rackId ? String(item.rackId) : undefined,
+    rackUnitStart: item.rackUnitStart ?? undefined,
+    rackUnitHeight: item.rackUnitHeight ?? undefined,
+    rackFace: item.rackFace || undefined,
+    customSpecs: customSpecs || {},
     status,
     liveStatus: item.liveStatus || 'Online',
     monitoringEnabled: item.monitoringEnabled ?? true,
@@ -130,21 +166,296 @@ function mapBackendAsset(item: any): Asset {
   };
 }
 
+function mapBackendEmployee(item: any): Employee {
+  let email = item.email || '';
+  let phone = item.phone || '';
+  if (typeof item.contactDetails === 'string' && item.contactDetails) {
+    try {
+      const parsed = JSON.parse(item.contactDetails);
+      email = email || parsed.email || '';
+      phone = phone || parsed.phone || '';
+    } catch {
+      if (item.contactDetails.includes('@')) {
+        email = email || item.contactDetails;
+      } else {
+        phone = phone || item.contactDetails;
+      }
+    }
+  }
+
+  return {
+    id: String(item.id),
+    employeeNumber: item.employeeNumber || '',
+    name: item.name || '',
+    department: item.department || 'IT Infrastructure',
+    plantId: 'plant-1',
+    designation: item.designation || item.jobTitle || '',
+    email,
+    phone,
+    status: item.status || (item.isActive === false ? 'Terminated' : 'Active'),
+    assignedAssetTags: Array.isArray(item.assignedAssetTags) ? item.assignedAssetTags : [],
+  };
+}
+
+const WO_PRIORITY_BY_INDEX: WorkOrderPriority[] = ['Low', 'Medium', 'High', 'Critical'];
+const WO_STATUS_BY_INDEX: WorkOrderStatus[] = [
+  'New',
+  'Approved',
+  'Assigned',
+  'In Progress',
+  'On Hold',
+  'Resolved',
+  'Closed',
+  'Reopened',
+];
+
+function mapFrontendWorkOrderStatus(status?: WorkOrderStatus): string {
+  switch (status) {
+    case 'In Progress':
+      return 'InProgress';
+    case 'On Hold':
+      return 'OnHold';
+    case 'Open':
+      return 'New';
+    case 'Completed':
+      return 'Closed';
+    default:
+      return status || 'New';
+  }
+}
+
+function mapBackendWorkOrder(wo: any): WorkOrder {
+  const priority: WorkOrderPriority =
+    typeof wo.priority === 'number'
+      ? (WO_PRIORITY_BY_INDEX[wo.priority] || 'Medium')
+      : (wo.priority || 'Medium');
+
+  let status: WorkOrderStatus = 'New';
+  if (typeof wo.status === 'number') {
+    status = WO_STATUS_BY_INDEX[wo.status] || 'New';
+  } else if (typeof wo.status === 'string') {
+    if (wo.status === 'InProgress') status = 'In Progress';
+    else if (wo.status === 'OnHold') status = 'On Hold';
+    else status = wo.status as WorkOrderStatus;
+  }
+
+  let partsUsed: { partId: string; quantity: number }[] | undefined;
+  if (Array.isArray(wo.partsUsed)) {
+    partsUsed = wo.partsUsed;
+  } else if (typeof wo.partsUsed === 'string' && wo.partsUsed) {
+    try {
+      const parsed = JSON.parse(wo.partsUsed);
+      if (Array.isArray(parsed)) partsUsed = parsed;
+    } catch {
+      partsUsed = undefined;
+    }
+  }
+
+  return {
+    ...wo,
+    id: wo.id !== undefined && wo.id !== null ? String(wo.id) : wo.workOrderNumber,
+    workOrderNumber: wo.workOrderNumber || '',
+    title: wo.title || wo.description || '',
+    assetId: wo.assetId ? String(wo.assetId) : undefined,
+    plantId: 'plant-1',
+    locationRoom: wo.locationRoom || wo.location || 'Main Facility',
+    priority,
+    createdAt: wo.createdAt || wo.dateReported || new Date().toISOString(),
+    assignedResponsiblePerson: wo.assignedResponsiblePerson || wo.assignedResponsiblePersonId || undefined,
+    reporterName: wo.reporterName || wo.reporterId || undefined,
+    costPKR: wo.costPKR ?? wo.cost ?? 0,
+    partsUsed,
+    status,
+  };
+}
+
+function mapBackendStockItem(item: any): StockItem {
+  const currentStock = item.currentStock ?? item.currentQuantity ?? 0;
+  const minThreshold = item.minThreshold ?? item.minimumThreshold ?? 3;
+  const reorderPoint = item.reorderPoint ?? Math.max(minThreshold + 2, 5);
+  const status =
+    currentStock <= minThreshold
+      ? 'Critical Reorder'
+      : currentStock <= reorderPoint
+        ? 'Low Stock'
+        : 'Optimal';
+
+  return {
+    id: item.id !== undefined && item.id !== null ? String(item.id) : item.sku,
+    sku: item.sku || '',
+    name: item.name || '',
+    category: item.category || 'Hardware & Networking',
+    plantId: 'plant-1',
+    vendorId: item.vendorId || item.vendor || 'ven-1',
+    currentStock,
+    minThreshold,
+    reorderPoint,
+    unitPricePKR: item.unitPricePKR ?? item.unitPrice ?? 0,
+    leadTimeDays: item.leadTimeDays ?? item.leadTime ?? 5,
+    status: item.status || status,
+    shelfLocation: item.shelfLocation || 'Bay A-01',
+    lastRestocked: item.lastRestocked
+      ? String(item.lastRestocked).split('T')[0]
+      : new Date().toISOString().split('T')[0],
+  };
+}
+
+function mapBackendRack(r: any): Rack {
+  return {
+    id: String(r.id),
+    code: r.code || `RCK-${r.id}`,
+    plantId: 'plant-1',
+    name: r.name || '',
+    locationRoom: r.locationRoom || '',
+    uHeight: r.uHeight === 48 ? 48 : 42,
+    maxPowerWatts: r.maxPowerWatts ?? 8000,
+    maxWeightKg: Number(r.maxWeightKg ?? 900),
+    direction: r.direction === 'top-down' ? 'top-down' : 'bottom-up',
+  };
+}
+
+function mapBackendChangeEvent(c: any): ChangeEvent {
+  return {
+    id: String(c.id),
+    assetId: c.assetId ? String(c.assetId) : '',
+    assetTag: c.assetTag || '',
+    plantId: 'plant-1',
+    timestampUtc: c.timestampUtc || new Date().toISOString(),
+    fieldChanged: c.fieldChanged || '',
+    oldValue: c.oldValue || '',
+    newValue: c.newValue || '',
+    matchedWorkOrderId: c.matchedWorkOrderId ? String(c.matchedWorkOrderId) : undefined,
+    isAuthorized: Boolean(c.isAuthorized),
+    status: c.status || (c.isAuthorized ? 'Auto-Resolved' : 'Requires Review'),
+    technicianAttributed: c.technicianAttributed || undefined,
+    notes: c.notes || undefined,
+  };
+}
+
+function mapBackendAuditFinding(f: any): AuditFinding {
+  return {
+    id: String(f.id),
+    sessionId: f.sessionId || '',
+    assetTag: f.assetTag || '',
+    plantId: 'plant-1',
+    expectedLocation: f.expectedLocation || '',
+    scannedLocation: f.scannedLocation || '',
+    expectedStatus: (f.expectedStatus || 'Spare') as AssetLifecycleStatus,
+    scannedStatus: (f.scannedStatus || 'In Use') as AssetLifecycleStatus,
+    discrepancyType: f.discrepancyType || 'Location Mismatch',
+    resolutionStatus: f.resolutionStatus || 'Pending Review',
+    scannedAt: f.scannedAt || new Date().toISOString(),
+    notes: f.notes || undefined,
+  };
+}
+
+function mapBackendVendor(v: any): Vendor {
+  return {
+    id: String(v.id),
+    code: v.code || `VEN-${v.id}`,
+    name: v.name || '',
+    category: v.category || 'Hardware & Networking',
+    contactPerson: v.contactPerson || '',
+    email: v.email || v.contactEmail || '',
+    phone: v.phone || v.contactPhone || '',
+    address: v.address || '',
+    rating: v.rating ?? 5,
+    activeContracts: v.activeContracts ?? 1,
+    slaHours: v.slaHours ?? 24,
+    supportHotline: v.supportHotline || v.contactPhone || '',
+    suppliedCategories: Array.isArray(v.suppliedCategories) ? v.suppliedCategories : ['Server'],
+    totalSpendPKR: v.totalSpendPKR ?? 0,
+  };
+}
+
+function mapBackendPR(pr: any): PurchaseRequest {
+  return {
+    id: String(pr.id),
+    prNumber: pr.prNumber || '',
+    title: pr.title || '',
+    department: pr.department || 'IT Infrastructure',
+    plantId: 'plant-1',
+    requestedBy: pr.requestedBy || 'System Administrator',
+    requesterRole: pr.requesterRole || 'Admin',
+    priority: pr.priority || 'Medium',
+    justification: pr.justification || '',
+    requestedDate: pr.requestedDate || (pr.createdAt ? String(pr.createdAt).split('T')[0] : ''),
+    items: Array.isArray(pr.items)
+      ? pr.items.map((item: any, idx: number) => ({
+          id: item.id ? String(item.id) : `pri-${idx}`,
+          description: item.description || '',
+          category: item.category || 'Server',
+          quantity: item.quantity ?? 1,
+          estimatedUnitPricePKR: item.estimatedUnitPricePKR ?? item.unitCost ?? 0,
+          estimatedTotalPKR:
+            item.estimatedTotalPKR ?? (item.quantity ?? 1) * (item.unitCost ?? 0),
+        }))
+      : [],
+    totalEstimatedCostPKR: pr.totalEstimatedCostPKR ?? 0,
+    targetVendorId: pr.targetVendorId || undefined,
+    status: pr.status || 'Pending Approval',
+  };
+}
+
+function mapBackendPO(po: any): PurchaseOrder {
+  const issuedDate = po.issuedAt ? String(po.issuedAt).split('T')[0] : '';
+  return {
+    id: String(po.id),
+    orderNo: po.orderNo || '',
+    prId: po.prId ? String(po.prId) : '',
+    date: po.date || issuedDate,
+    customerName: po.customerName || po.issuedBy || 'System Administrator',
+    company: po.company || 'Fauji Cement Company Limited',
+    phoneNo: po.phoneNo || '',
+    email: po.email || '',
+    address: po.address || 'Main Facility',
+    plantId: 'plant-1',
+    vendorId: po.vendorId ? String(po.vendorId) : '',
+    vendorName: po.vendorName || '',
+    vendorCompany: po.vendorCompany || po.vendorName || '',
+    vendorPhone: po.vendorPhone || '',
+    vendorEmail: po.vendorEmail || '',
+    vendorAddress: po.vendorAddress || '',
+    items: Array.isArray(po.items)
+      ? po.items.map((item: any, idx: number) => {
+          const qty = item.qty ?? item.quantity ?? 1;
+          const price = item.price ?? item.unitCost ?? 0;
+          return {
+            itemNo: idx + 1,
+            description: item.description || '',
+            category: item.category || 'Server',
+            qty,
+            price,
+            discount: item.discount ?? 0,
+            total: item.total ?? qty * price,
+          };
+        })
+      : [],
+    subtotalPKR: po.subtotalPKR ?? po.totalPKR ?? 0,
+    taxPKR: po.taxPKR ?? 0,
+    shippingPKR: po.shippingPKR ?? 0,
+    totalPKR: po.totalPKR ?? 0,
+    orderStatus: (po.orderStatus || po.status || 'Started') as PurchaseOrder['orderStatus'],
+    deliveryMethod: po.deliveryMethod || 'Standard Courier',
+    deliveryDate: po.deliveryDate || issuedDate,
+    trackingNo: po.trackingNo || '',
+    notes: po.notes || '',
+  };
+}
+
 /**
- * Fetch Assets from .NET Backend API with graceful in-memory fallback
+ * Fetch Assets from .NET Backend API
  */
 export async function fetchAssetsFromApi(): Promise<Asset[]> {
   try {
     const res = await fetch(`${API_BASE}/assets?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      const list = Array.isArray(data) ? data : (Array.isArray(data?.assets) ? data.assets : null);
-      if (list) {
-        return list.map(mapBackendAsset);
-      }
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.assets) ? data.assets : []);
+      return list.map(mapBackendAsset);
     }
   } catch (err) {
-    console.info('[apiService] Assets endpoint offline, using local mock data fallback.');
+    console.info('[apiService] Assets endpoint offline, using local mock data fallback.', err);
   }
   return INITIAL_ASSETS;
 }
@@ -153,43 +464,36 @@ export async function fetchAssetsFromApi(): Promise<Asset[]> {
  * Create Asset in .NET Backend API
  */
 export async function createAssetApi(newAsset: Omit<Asset, 'id' | 'liveStatus'>): Promise<Asset> {
-  const guidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const payload = {
     assetTag: newAsset.assetTag || '',
     serialNumber: newAsset.serialNumber || '',
     type: newAsset.category || 'Server',
     brand: (newAsset as any).brand || '',
     model: newAsset.model || '',
-    plantId: guidRegex.test(String(newAsset.plantId)) ? newAsset.plantId : '00000000-0000-0000-0000-000000000000',
+    plantId: toValidGuid(newAsset.plantId),
     location: newAsset.locationRoom || 'Main Facility',
     vendor: newAsset.vendorId || null,
     status: FRONTEND_TO_BACKEND_ASSET_STATUS[newAsset.status] || 'InUse',
     purchaseDate: newAsset.purchaseDate || new Date().toISOString(),
     purchaseCost: newAsset.costPKR ?? 0,
     warrantyEndDate: newAsset.warrantyEnd || null,
+    rackId: newAsset.rackId && /^\d+$/.test(String(newAsset.rackId)) ? Number(newAsset.rackId) : null,
+    rackUnitStart: newAsset.rackUnitStart ?? null,
+    rackUnitHeight: newAsset.rackUnitHeight ?? null,
+    rackFace: newAsset.rackFace || null,
     notes: newAsset.notes,
     customSpecifications: newAsset.customSpecs ? JSON.stringify(newAsset.customSpecs) : null,
   };
 
-  try {
-    const res = await fetch(`${API_BASE}/assets`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      return mapBackendAsset(await res.json());
-    }
-    const errText = await res.text();
-    console.warn('[apiService] Backend rejected asset creation:', res.status, errText);
-  } catch (err) {
-    console.warn('[apiService] Could not persist asset to backend:', err);
+  const res = await fetch(`${API_BASE}/assets`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save asset to database'));
   }
-  return {
-    ...newAsset,
-    id: `ast-${Date.now()}`,
-    liveStatus: newAsset.monitoringEnabled ? 'Online' : 'Unknown',
-  } as Asset;
+  return mapBackendAsset(await res.json());
 }
 
 /**
@@ -215,14 +519,13 @@ export async function issueAssetApi(assetId: string, employeeId: string, notes?:
  * Update Asset Status
  */
 export async function updateAssetStatusApi(assetId: string, status: AssetLifecycleStatus): Promise<void> {
-  try {
-    await fetch(`${API_BASE}/assets/${encodeURIComponent(assetId)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ status }),
-    });
-  } catch (err) {
-    console.warn('[apiService] Could not update asset status in backend:', err);
+  const res = await fetch(`${API_BASE}/assets/${encodeURIComponent(assetId)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ status: FRONTEND_TO_BACKEND_ASSET_STATUS[status] || 'InUse' }),
+  });
+  if (!res.ok) {
+    console.warn('[apiService] Could not update asset status in backend:', res.status);
   }
 }
 
@@ -231,23 +534,14 @@ export async function updateAssetStatusApi(assetId: string, status: AssetLifecyc
  */
 export async function fetchWorkOrdersFromApi(): Promise<WorkOrder[]> {
   try {
-    const res = await fetch(`${API_BASE}/workorders`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/workorders?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      const list = Array.isArray(data) ? data : (Array.isArray(data?.workOrders) ? data.workOrders : null);
-      if (list) {
-        return list.map((wo: any) => ({
-          ...wo,
-          id: wo.id ? String(wo.id) : wo.workOrderNumber,
-          cost: wo.cost ?? 0,
-          status: typeof wo.status === 'number'
-            ? (['New', 'Approved', 'Assigned', 'InProgress', 'OnHold', 'Resolved', 'Closed', 'Reopened'][wo.status] || 'InProgress')
-            : (wo.status || 'InProgress'),
-        }));
-      }
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.workOrders) ? data.workOrders : []);
+      return list.map(mapBackendWorkOrder);
     }
   } catch (err) {
-    console.info('[apiService] WorkOrders endpoint offline, using local mock data fallback.');
+    console.info('[apiService] WorkOrders endpoint offline, using local mock data fallback.', err);
   }
   return INITIAL_WORK_ORDERS;
 }
@@ -256,24 +550,29 @@ export async function fetchWorkOrdersFromApi(): Promise<WorkOrder[]> {
  * Create Work Order
  */
 export async function createWorkOrderApi(orderData: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'>): Promise<WorkOrder> {
-  try {
-    const res = await fetch(`${API_BASE}/workorders`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(orderData),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('[apiService] Could not persist work order to backend:', err);
+  const payload = {
+    description: orderData.title || 'Work Order',
+    assetId: orderData.assetId && /^\d+$/.test(String(orderData.assetId)) ? Number(orderData.assetId) : null,
+    plantId: toValidGuid(orderData.plantId),
+    location: orderData.locationRoom || 'Main Facility',
+    priority: orderData.priority || 'Medium',
+    reporterId: orderData.reporterName || 'System Administrator',
+    assignedResponsiblePersonId: orderData.assignedResponsiblePerson || orderData.technicianName || null,
+    status: mapFrontendWorkOrderStatus(orderData.status),
+    workPerformed: orderData.workPerformed || null,
+    partsUsed: orderData.partsUsed ? JSON.stringify(orderData.partsUsed) : null,
+    cost: orderData.costPKR ?? 0,
+  };
+
+  const res = await fetch(`${API_BASE}/workorders`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save work order to database'));
   }
-  return {
-    ...orderData,
-    id: `wo-${Date.now()}`,
-    workOrderNumber: `WO-HTR-2026-${Math.floor(Math.random() * 890 + 100)}`,
-    createdAt: new Date().toISOString(),
-  } as WorkOrder;
+  return mapBackendWorkOrder(await res.json());
 }
 
 /**
@@ -281,16 +580,14 @@ export async function createWorkOrderApi(orderData: Omit<WorkOrder, 'id' | 'work
  */
 export async function fetchPurchaseRequestsFromApi(): Promise<PurchaseRequest[]> {
   try {
-    const res = await fetch(`${API_BASE}/procurement/prs`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/procurement/prs?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseRequests) ? data.purchaseRequests : null);
-      if (list) {
-        return list;
-      }
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseRequests) ? data.purchaseRequests : []);
+      return list.map(mapBackendPR);
     }
   } catch (err) {
-    console.info('[apiService] PR endpoint offline, using local mock data fallback.');
+    console.info('[apiService] PR endpoint offline, using local mock data fallback.', err);
   }
   return INITIAL_PURCHASE_REQUESTS;
 }
@@ -299,34 +596,45 @@ export async function fetchPurchaseRequestsFromApi(): Promise<PurchaseRequest[]>
  * Create Purchase Request
  */
 export async function createPRApi(pr: PurchaseRequest): Promise<PurchaseRequest> {
-  try {
-    const res = await fetch(`${API_BASE}/procurement/prs`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(pr),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not persist PR to backend:', err);
+  const payload = {
+    prNumber: pr.prNumber || '',
+    title: pr.title || 'Purchase Request',
+    status: pr.status || 'Pending Approval',
+    targetVendorId: pr.targetVendorId || null,
+    totalEstimatedCostPKR: pr.totalEstimatedCostPKR ?? 0,
+    plantId: toValidGuid(pr.plantId),
+    items: (pr.items || []).map((item) => ({
+      description: item.description || '',
+      quantity: item.quantity ?? 1,
+      unitCost: item.estimatedUnitPricePKR ?? 0,
+      category: item.category || 'Server',
+    })),
+  };
+
+  const res = await fetch(`${API_BASE}/procurement/prs`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save purchase request to database'));
   }
-  return pr;
+  return mapBackendPR(await res.json());
 }
 
 /**
  * Approve Purchase Request
  */
 export async function approvePRApi(prId: string, decision: string, comments?: string): Promise<any> {
-  try {
-    const res = await fetch(`${API_BASE}/procurement/prs/${encodeURIComponent(prId)}/approve`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ decision, comments }),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not approve PR in backend:', err);
+  const res = await fetch(`${API_BASE}/procurement/prs/${encodeURIComponent(prId)}/approve`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ decision, comments }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update PR approval in database'));
   }
-  return null;
+  return await res.json();
 }
 
 /**
@@ -334,16 +642,14 @@ export async function approvePRApi(prId: string, decision: string, comments?: st
  */
 export async function fetchPurchaseOrdersFromApi(): Promise<PurchaseOrder[]> {
   try {
-    const res = await fetch(`${API_BASE}/procurement/pos`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/procurement/pos?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseOrders) ? data.purchaseOrders : null);
-      if (list) {
-        return list;
-      }
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseOrders) ? data.purchaseOrders : []);
+      return list.map(mapBackendPO);
     }
   } catch (err) {
-    console.info('[apiService] PO endpoint offline, using local mock data fallback.');
+    console.info('[apiService] PO endpoint offline, using local mock data fallback.', err);
   }
   return INITIAL_PURCHASE_ORDERS;
 }
@@ -351,35 +657,42 @@ export async function fetchPurchaseOrdersFromApi(): Promise<PurchaseOrder[]> {
 /**
  * Create Purchase Order
  */
-export async function createPOApi(prId: string, vendorId: string): Promise<any> {
-  try {
-    const res = await fetch(`${API_BASE}/procurement/pos`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ prId, vendorId }),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not create PO in backend:', err);
+export async function createPOApi(
+  prId: string,
+  vendorId: string,
+  extra?: { vendorName?: string; orderNo?: string; issuedBy?: string; totalPKR?: number }
+): Promise<PurchaseOrder> {
+  const res = await fetch(`${API_BASE}/procurement/pos`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      prId,
+      vendorId,
+      vendorName: extra?.vendorName,
+      orderNo: extra?.orderNo,
+      issuedBy: extra?.issuedBy,
+      totalPKR: extra?.totalPKR ?? 0,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save purchase order to database'));
   }
-  return null;
+  return mapBackendPO(await res.json());
 }
 
 /**
  * Complete Purchase Order & induct new assets
  */
 export async function completePOApi(poId: string, skipAutoInduct = false): Promise<any> {
-  try {
-    const res = await fetch(`${API_BASE}/procurement/pos/${encodeURIComponent(poId)}/complete`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ completedBy: 'Store Officer', skipAutoInduct }),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not complete PO in backend:', err);
+  const res = await fetch(`${API_BASE}/procurement/pos/${encodeURIComponent(poId)}/complete`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ completedBy: 'Store Officer', skipAutoInduct }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to complete PO in database'));
   }
-  return null;
+  return await res.json();
 }
 
 /**
@@ -387,31 +700,14 @@ export async function completePOApi(poId: string, skipAutoInduct = false): Promi
  */
 export async function fetchStockItemsFromApi(): Promise<StockItem[]> {
   try {
-    const res = await fetch(`${API_BASE}/spare-parts`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/spare-parts?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      const list = Array.isArray(data) ? data : (Array.isArray(data?.spareParts) ? data.spareParts : null);
-      if (list) {
-        return list.map((item: any) => ({
-          id: item.id ? String(item.id) : item.sku,
-          sku: item.sku,
-          name: item.name,
-          category: item.category,
-          plantId: item.plantId || 'plant-1',
-          vendorId: item.vendorId || 'ven-1',
-          currentStock: item.currentStock ?? item.quantity ?? 10,
-          minThreshold: item.minThreshold ?? item.minimumThreshold ?? 3,
-          reorderPoint: item.reorderPoint ?? 5,
-          unitPricePKR: item.unitPricePKR ?? item.unitPrice ?? 15000,
-          leadTimeDays: item.leadTimeDays ?? item.leadTime ?? 5,
-          status: item.status || 'Optimal',
-          shelfLocation: item.shelfLocation || 'Bay A-01',
-          lastRestocked: item.lastRestocked || new Date().toISOString(),
-        }));
-      }
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.spareParts) ? data.spareParts : []);
+      return list.map(mapBackendStockItem);
     }
   } catch (err) {
-    console.info('[apiService] SpareParts endpoint offline, using local mock data fallback.');
+    console.info('[apiService] SpareParts endpoint offline, using local mock data fallback.', err);
   }
   return INITIAL_STOCK_ITEMS;
 }
@@ -420,36 +716,55 @@ export async function fetchStockItemsFromApi(): Promise<StockItem[]> {
  * Create Spare Part
  */
 export async function createStockItemApi(item: Omit<StockItem, 'id' | 'status' | 'lastRestocked'>): Promise<StockItem> {
-  try {
-    const res = await fetch(`${API_BASE}/spare-parts`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(item),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not create spare part in backend:', err);
+  const payload = {
+    sku: item.sku || '',
+    name: item.name || '',
+    category: item.category || 'Hardware & Networking',
+    plantId: toValidGuid(item.plantId),
+    vendor: item.vendorId || null,
+    currentQuantity: item.currentStock ?? 0,
+    minimumThreshold: item.minThreshold ?? 0,
+    reorderPoint: item.reorderPoint ?? 5,
+    unitPrice: item.unitPricePKR ?? 0,
+    leadTimeDays: item.leadTimeDays ?? 5,
+    shelfLocation: item.shelfLocation || 'Bay A-01',
+  };
+
+  const res = await fetch(`${API_BASE}/spare-parts`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save spare part to database'));
   }
-  return {
-    ...item,
-    id: `stk-${Date.now()}`,
-    status: 'Optimal',
-    lastRestocked: new Date().toISOString().split('T')[0],
-  } as StockItem;
+  return mapBackendStockItem(await res.json());
+}
+
+/**
+ * Delete Spare Part
+ */
+export async function deleteStockItemApi(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to delete spare part from database'));
+  }
 }
 
 /**
  * Restock Item
  */
 export async function restockStockItemApi(id: string, quantity: number, poNumber: string, minThreshold?: number): Promise<void> {
-  try {
-    await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}/restock`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ quantity, poNumber, minThreshold }),
-    });
-  } catch (err) {
-    console.warn('[apiService] Could not restock item in backend:', err);
+  const res = await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}/restock`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ quantity, poNumber, minThreshold }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to restock spare part in database'));
   }
 }
 
@@ -457,14 +772,13 @@ export async function restockStockItemApi(id: string, quantity: number, poNumber
  * Issue Spare Part
  */
 export async function issueStockItemApi(id: string, quantity: number, assetTag: string, reason: string): Promise<void> {
-  try {
-    await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}/issue`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ quantity, assetTag, reason }),
-    });
-  } catch (err) {
-    console.warn('[apiService] Could not issue spare part in backend:', err);
+  const res = await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}/issue`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ quantity, assetTag, reason }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to issue spare part in database'));
   }
 }
 
@@ -473,13 +787,14 @@ export async function issueStockItemApi(id: string, quantity: number, assetTag: 
  */
 export async function fetchVendorsFromApi(): Promise<Vendor[]> {
   try {
-    const res = await fetch(`${API_BASE}/vendors`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/vendors?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) return data;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.vendors) ? data.vendors : []);
+      return list.map(mapBackendVendor);
     }
   } catch (err) {
-    console.info('[apiService] Vendors endpoint offline, using fallback.');
+    console.info('[apiService] Vendors endpoint offline, using fallback.', err);
   }
   return INITIAL_VENDORS;
 }
@@ -488,17 +803,24 @@ export async function fetchVendorsFromApi(): Promise<Vendor[]> {
  * Create Vendor
  */
 export async function createVendorApi(vendor: Omit<Vendor, 'id'>): Promise<Vendor> {
-  try {
-    const res = await fetch(`${API_BASE}/vendors`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(vendor),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not create vendor in backend:', err);
+  const payload = {
+    code: vendor.code || '',
+    name: vendor.name || '',
+    contactPerson: vendor.contactPerson || '',
+    contactEmail: vendor.email || '',
+    contactPhone: vendor.phone || '',
+    address: vendor.address || '',
+  };
+
+  const res = await fetch(`${API_BASE}/vendors`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save vendor to database'));
   }
-  return { ...vendor, id: `ven-${Date.now()}` } as Vendor;
+  return mapBackendVendor(await res.json());
 }
 
 /**
@@ -506,13 +828,14 @@ export async function createVendorApi(vendor: Omit<Vendor, 'id'>): Promise<Vendo
  */
 export async function fetchEmployeesFromApi(): Promise<Employee[]> {
   try {
-    const res = await fetch(`${API_BASE}/employees`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/employees?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) return data;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.employees) ? data.employees : []);
+      return list.map(mapBackendEmployee);
     }
   } catch (err) {
-    console.info('[apiService] Employees endpoint offline, using fallback.');
+    console.info('[apiService] Employees endpoint offline, using fallback.', err);
   }
   return [];
 }
@@ -521,17 +844,28 @@ export async function fetchEmployeesFromApi(): Promise<Employee[]> {
  * Create Employee
  */
 export async function createEmployeeApi(employee: Omit<Employee, 'id' | 'assignedAssetTags'>): Promise<Employee> {
-  try {
-    const res = await fetch(`${API_BASE}/employees`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(employee),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not create employee in backend:', err);
+  const payload = {
+    employeeNumber: employee.employeeNumber || '',
+    name: employee.name || '',
+    department: employee.department || 'IT Infrastructure',
+    jobTitle: employee.designation || '',
+    contactDetails: JSON.stringify({
+      email: employee.email || '',
+      phone: employee.phone || '',
+    }),
+    plantId: toValidGuid(employee.plantId),
+    isActive: employee.status !== 'Terminated',
+  };
+
+  const res = await fetch(`${API_BASE}/employees`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save employee to database'));
   }
-  return { ...employee, id: `emp-${Date.now()}`, assignedAssetTags: [] } as Employee;
+  return mapBackendEmployee(await res.json());
 }
 
 /**
@@ -539,13 +873,19 @@ export async function createEmployeeApi(employee: Omit<Employee, 'id' | 'assigne
  */
 export async function fetchCategoriesFromApi(): Promise<ItemCategory[]> {
   try {
-    const res = await fetch(`${API_BASE}/categories`, { headers: getAuthHeaders() });
+    const res = await fetch(`${API_BASE}/categories?pageSize=200`, { headers: getAuthHeaders() });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) return data;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.categories) ? data.categories : []);
+      return list.map((c: any) => ({
+        id: c.id ? String(c.id) : undefined,
+        code: c.code || '',
+        name: c.name || '',
+        description: c.description || '',
+      }));
     }
   } catch (err) {
-    console.info('[apiService] Categories endpoint offline, using fallback.');
+    console.info('[apiService] Categories endpoint offline, using fallback.', err);
   }
   return [];
 }
@@ -554,17 +894,19 @@ export async function fetchCategoriesFromApi(): Promise<ItemCategory[]> {
  * Create Category
  */
 export async function createCategoryApi(category: ItemCategory): Promise<ItemCategory> {
-  try {
-    const res = await fetch(`${API_BASE}/categories`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(category),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not create category in backend:', err);
+  const res = await fetch(`${API_BASE}/categories`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      code: category.code || '',
+      name: category.name || '',
+      description: category.description || '',
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save category to database'));
   }
-  return category;
+  return await res.json();
 }
 
 /**
@@ -586,7 +928,7 @@ export async function requestChallengeApi(
         positions: data.positions,
       };
     }
-  } catch (err) {
+  } catch {
     console.info('[apiService] Auth challenge API offline, using local challenge generator.');
   }
   return {
@@ -615,7 +957,7 @@ export async function verifyLoginApi(
           submittedDigits,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         if (data.token) {
           localStorage.setItem('fccl_jwt_token', data.token);
@@ -637,11 +979,10 @@ export async function verifyLoginApi(
         };
       }
     }
-  } catch (err) {
+  } catch {
     console.info('[apiService] Auth login API offline, using local verification fallback.');
   }
 
-  // Graceful local verification fallback
   return verifyPartialPassword(currentUser, positions, submittedDigits);
 }
 
@@ -649,51 +990,77 @@ export async function verifyLoginApi(
  * Update Asset in .NET Backend API
  */
 export async function updateAssetApi(id: string, updatedFields: Partial<Asset>): Promise<Asset | null> {
-  try {
-    const res = await fetch(`${API_BASE}/assets/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updatedFields),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not update asset in backend:', err);
+  const payload: Record<string, any> = {};
+  if (updatedFields.model !== undefined) payload.model = updatedFields.model;
+  if (updatedFields.serialNumber !== undefined) payload.serialNumber = updatedFields.serialNumber;
+  if (updatedFields.category !== undefined) payload.type = updatedFields.category;
+  if (updatedFields.locationRoom !== undefined) payload.location = updatedFields.locationRoom;
+  if (updatedFields.vendorId !== undefined) payload.vendor = updatedFields.vendorId;
+  if (updatedFields.costPKR !== undefined) payload.purchaseCost = updatedFields.costPKR;
+  if (updatedFields.warrantyEnd !== undefined) payload.warrantyEndDate = updatedFields.warrantyEnd || null;
+  if (updatedFields.notes !== undefined) payload.notes = updatedFields.notes;
+  if (updatedFields.customSpecs !== undefined) payload.customSpecifications = JSON.stringify(updatedFields.customSpecs);
+  if (updatedFields.rackId !== undefined) payload.rackId = /^\d+$/.test(String(updatedFields.rackId)) ? Number(updatedFields.rackId) : null;
+  if (updatedFields.rackUnitStart !== undefined) payload.rackUnitStart = updatedFields.rackUnitStart;
+  if (updatedFields.rackUnitHeight !== undefined) payload.rackUnitHeight = updatedFields.rackUnitHeight;
+  if (updatedFields.rackFace !== undefined) payload.rackFace = updatedFields.rackFace;
+  if (updatedFields.status !== undefined) payload.status = FRONTEND_TO_BACKEND_ASSET_STATUS[updatedFields.status] || 'InUse';
+
+  const res = await fetch(`${API_BASE}/assets/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update asset in database'));
   }
-  return null;
+  return mapBackendAsset(await res.json());
 }
 
 /**
  * Update Category in .NET Backend API
  */
 export async function updateCategoryApi(code: string, category: ItemCategory): Promise<ItemCategory | null> {
-  try {
-    const res = await fetch(`${API_BASE}/categories/${encodeURIComponent(code)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(category),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not update category in backend:', err);
+  const res = await fetch(`${API_BASE}/categories/${encodeURIComponent(code)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      code: category.code || code,
+      name: category.name || '',
+      description: category.description || '',
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update category in database'));
   }
-  return null;
+  return await res.json();
 }
 
 /**
  * Update Employee in .NET Backend API
  */
 export async function updateEmployeeApi(id: string, updatedFields: Partial<Employee>): Promise<Employee | null> {
-  try {
-    const res = await fetch(`${API_BASE}/employees/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updatedFields),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not update employee in backend:', err);
+  const payload = {
+    employeeNumber: updatedFields.employeeNumber || '',
+    name: updatedFields.name || '',
+    department: updatedFields.department || '',
+    jobTitle: updatedFields.designation || '',
+    contactDetails: JSON.stringify({
+      email: updatedFields.email || '',
+      phone: updatedFields.phone || '',
+    }),
+    isActive: updatedFields.status !== 'Terminated',
+  };
+
+  const res = await fetch(`${API_BASE}/employees/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update employee in database'));
   }
-  return null;
+  return mapBackendEmployee(await res.json());
 }
 
 /**
@@ -706,7 +1073,7 @@ export async function fetchDepartmentsFromApi(): Promise<string[]> {
       const data = await res.json();
       if (Array.isArray(data)) return data;
     }
-  } catch (err) {
+  } catch {
     console.info('[apiService] Departments endpoint offline, using default list.');
   }
   return [
@@ -742,68 +1109,95 @@ export async function createDepartmentApi(name: string): Promise<string> {
  * Update Spare Part in .NET Backend API
  */
 export async function updateStockItemApi(id: string, updatedFields: Partial<StockItem>): Promise<StockItem | null> {
-  try {
-    const res = await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updatedFields),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not update spare part in backend:', err);
+  const payload = {
+    sku: updatedFields.sku || '',
+    name: updatedFields.name || '',
+    category: updatedFields.category || '',
+    vendor: updatedFields.vendorId ?? undefined,
+    currentQuantity: updatedFields.currentStock ?? 0,
+    minimumThreshold: updatedFields.minThreshold ?? 0,
+    reorderPoint: updatedFields.reorderPoint ?? 0,
+    unitPrice: updatedFields.unitPricePKR ?? 0,
+    leadTimeDays: updatedFields.leadTimeDays ?? 0,
+    shelfLocation: updatedFields.shelfLocation || '',
+  };
+
+  const res = await fetch(`${API_BASE}/spare-parts/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update spare part in database'));
   }
-  return null;
+  return mapBackendStockItem(await res.json());
 }
 
 /**
  * Update Work Order in .NET Backend API
  */
 export async function updateWorkOrderApi(id: string, updatedFields: Partial<WorkOrder>): Promise<WorkOrder | null> {
-  try {
-    const res = await fetch(`${API_BASE}/workorders/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updatedFields),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not update work order in backend:', err);
+  const payload = {
+    description: updatedFields.title || '',
+    priority: updatedFields.priority || 'Medium',
+    status: mapFrontendWorkOrderStatus(updatedFields.status),
+    workPerformed: updatedFields.workPerformed || null,
+    partsUsed: updatedFields.partsUsed ? JSON.stringify(updatedFields.partsUsed) : null,
+    cost: updatedFields.costPKR ?? 0,
+  };
+
+  const res = await fetch(`${API_BASE}/workorders/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update work order in database'));
   }
-  return null;
+  return mapBackendWorkOrder(await res.json());
 }
 
 /**
  * Update Pending Purchase Order in .NET Backend API
  */
 export async function updatePurchaseOrderApi(id: string, updatedFields: Partial<PurchaseOrder>): Promise<PurchaseOrder | null> {
-  try {
-    const res = await fetch(`${API_BASE}/procurement/pos/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updatedFields),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not update PO in backend:', err);
+  const res = await fetch(`${API_BASE}/procurement/pos/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      status: updatedFields.orderStatus || 'Started',
+      orderStatus: updatedFields.orderStatus || 'Started',
+      totalPKR: updatedFields.totalPKR ?? 0,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update PO in database'));
   }
-  return null;
+  return mapBackendPO(await res.json());
 }
 
 /**
  * Update Vendor in .NET Backend API
  */
 export async function updateVendorApi(id: string, updatedFields: Partial<Vendor>): Promise<Vendor | null> {
-  try {
-    const res = await fetch(`${API_BASE}/vendors/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updatedFields),
-    });
-    if (res.ok) return await res.json();
-  } catch (err) {
-    console.warn('[apiService] Could not update vendor in backend:', err);
+  const payload = {
+    code: updatedFields.code || '',
+    name: updatedFields.name || '',
+    contactPerson: updatedFields.contactPerson || '',
+    contactEmail: updatedFields.email || '',
+    contactPhone: updatedFields.phone || '',
+    address: updatedFields.address || '',
+  };
+
+  const res = await fetch(`${API_BASE}/vendors/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update vendor in database'));
   }
-  return null;
+  return mapBackendVendor(await res.json());
 }
 
 /**
@@ -819,6 +1213,7 @@ export async function fetchAuditLogsFromApi(
     if (filters?.entityTypes) params.set('entityTypes', filters.entityTypes);
     if (filters?.action) params.set('action', filters.action);
     if (filters?.search) params.set('search', filters.search);
+    params.set('pageSize', '200');
     const qs = params.toString();
     const res = await fetch(`${API_BASE}/audit-logs${qs ? `?${qs}` : ''}`, {
       headers: getAuthHeaders(),
@@ -826,7 +1221,20 @@ export async function fetchAuditLogsFromApi(
     });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data)) return data;
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.logs) ? data.logs : []);
+      return list.map((l: any, idx: number) => ({
+        id: String(l.id),
+        sequence: idx + 1,
+        timestampUtc: l.timestamp || l.timestampUtc || new Date().toISOString(),
+        actor: l.actor || l.actorId || 'system',
+        actorRole: l.actorRole || 'System',
+        action: l.action || '',
+        entityType: l.entityType || 'Asset',
+        entityId: String(l.entityId ?? ''),
+        previousHash: '0x0',
+        recordHash: `0x${String(l.id ?? idx).padStart(8, '0')}`,
+        changesSummary: l.changesSummary || l.changeSummary || '',
+      }));
     }
   } catch (err) {
     if ((err as Error)?.name !== 'AbortError') {
@@ -989,6 +1397,261 @@ export async function updateUserStatusApi(
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Failed to update user status.');
   return data;
+}
+
+export async function deleteUserApi(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to delete user'));
+  }
+}
+
+export async function fetchLoginUsersApi(): Promise<UserAccount[] | null> {
+  try {
+    const res = await fetch(`${API_BASE}/auth/users`, { headers: { 'Content-Type': 'application/json' } });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        return data.map((u: any) => ({
+          id: String(u.id),
+          username: u.username || '',
+          fullName: u.fullName || u.username || '',
+          role: u.role || 'Employee',
+          plantId: 'plant-1',
+          department: u.department || 'IT Infrastructure',
+          salt: '',
+          digitHashes: [],
+          failedAttempts: u.failedAttempts ?? 0,
+          lockedUntil: u.lockedUntil || undefined,
+        }));
+      }
+    }
+  } catch {
+    // Offline fallback
+  }
+  return null;
+}
+
+/* ============================================================================
+   Racks CRUD API
+   ============================================================================ */
+
+export async function fetchRacksFromApi(): Promise<Rack[]> {
+  try {
+    const res = await fetch(`${API_BASE}/racks?pageSize=200`, { headers: getAuthHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.racks) ? data.racks : []);
+      return list.map(mapBackendRack);
+    }
+  } catch (err) {
+    console.info('[apiService] Racks endpoint offline, using fallback.', err);
+  }
+  return INITIAL_RACKS;
+}
+
+export async function createRackApi(rack: Omit<Rack, 'id'>): Promise<Rack> {
+  const res = await fetch(`${API_BASE}/racks`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      code: rack.code || '',
+      name: rack.name,
+      plantId: toValidGuid(rack.plantId),
+      locationRoom: rack.locationRoom,
+      uHeight: rack.uHeight,
+      maxPowerWatts: rack.maxPowerWatts,
+      maxWeightKg: rack.maxWeightKg,
+      direction: rack.direction,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to create rack in database'));
+  }
+  return mapBackendRack(await res.json());
+}
+
+export async function updateRackApi(id: string, rack: Partial<Rack>): Promise<Rack> {
+  const res = await fetch(`${API_BASE}/racks/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      code: rack.code,
+      name: rack.name,
+      locationRoom: rack.locationRoom,
+      uHeight: rack.uHeight,
+      maxPowerWatts: rack.maxPowerWatts,
+      maxWeightKg: rack.maxWeightKg,
+      direction: rack.direction,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update rack in database'));
+  }
+  return mapBackendRack(await res.json());
+}
+
+export async function deleteRackApi(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/racks/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to delete rack from database'));
+  }
+}
+
+/* ============================================================================
+   Change Events CRUD API
+   ============================================================================ */
+
+export async function fetchChangeEventsFromApi(): Promise<ChangeEvent[]> {
+  try {
+    const res = await fetch(`${API_BASE}/change-events?pageSize=200`, { headers: getAuthHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.changeEvents) ? data.changeEvents : []);
+      return list.map(mapBackendChangeEvent);
+    }
+  } catch (err) {
+    console.info('[apiService] ChangeEvents endpoint offline, using fallback.', err);
+  }
+  return INITIAL_CHANGE_EVENTS;
+}
+
+export async function createChangeEventApi(evt: Omit<ChangeEvent, 'id'>): Promise<ChangeEvent> {
+  const res = await fetch(`${API_BASE}/change-events`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      assetId: evt.assetId && /^\d+$/.test(String(evt.assetId)) ? Number(evt.assetId) : null,
+      assetTag: evt.assetTag,
+      plantId: toValidGuid(evt.plantId),
+      timestampUtc: evt.timestampUtc || new Date().toISOString(),
+      fieldChanged: evt.fieldChanged,
+      oldValue: evt.oldValue,
+      newValue: evt.newValue,
+      matchedWorkOrderId:
+        evt.matchedWorkOrderId && /^\d+$/.test(String(evt.matchedWorkOrderId))
+          ? Number(evt.matchedWorkOrderId)
+          : null,
+      isAuthorized: evt.isAuthorized,
+      status: evt.status,
+      technicianAttributed: evt.technicianAttributed || null,
+      notes: evt.notes || null,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save change event to database'));
+  }
+  return mapBackendChangeEvent(await res.json());
+}
+
+export async function updateChangeEventApi(id: string, updated: Partial<ChangeEvent>): Promise<ChangeEvent> {
+  const res = await fetch(`${API_BASE}/change-events/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      status: updated.status,
+      isAuthorized: updated.isAuthorized ?? false,
+      technicianAttributed: updated.technicianAttributed,
+      notes: updated.notes,
+      matchedWorkOrderId:
+        updated.matchedWorkOrderId && /^\d+$/.test(String(updated.matchedWorkOrderId))
+          ? Number(updated.matchedWorkOrderId)
+          : null,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update change event in database'));
+  }
+  return mapBackendChangeEvent(await res.json());
+}
+
+export async function deleteChangeEventApi(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/change-events/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to delete change event from database'));
+  }
+}
+
+/* ============================================================================
+   Audit Findings CRUD API
+   ============================================================================ */
+
+export async function fetchAuditFindingsFromApi(): Promise<AuditFinding[]> {
+  try {
+    const res = await fetch(`${API_BASE}/audit-findings?pageSize=200`, { headers: getAuthHeaders() });
+    if (res.ok) {
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (Array.isArray(data?.auditFindings) ? data.auditFindings : []);
+      return list.map(mapBackendAuditFinding);
+    }
+  } catch (err) {
+    console.info('[apiService] AuditFindings endpoint offline, using fallback.', err);
+  }
+  return INITIAL_AUDIT_FINDINGS;
+}
+
+export async function createAuditFindingApi(
+  finding: Omit<AuditFinding, 'id' | 'scannedAt'>
+): Promise<AuditFinding> {
+  const res = await fetch(`${API_BASE}/audit-findings`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      sessionId: finding.sessionId,
+      assetTag: finding.assetTag,
+      plantId: toValidGuid(finding.plantId),
+      expectedLocation: finding.expectedLocation,
+      scannedLocation: finding.scannedLocation,
+      expectedStatus: finding.expectedStatus,
+      scannedStatus: finding.scannedStatus,
+      discrepancyType: finding.discrepancyType,
+      resolutionStatus: finding.resolutionStatus,
+      notes: finding.notes || null,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to save audit finding to database'));
+  }
+  return mapBackendAuditFinding(await res.json());
+}
+
+export async function updateAuditFindingApi(
+  id: string,
+  updated: Partial<AuditFinding>
+): Promise<AuditFinding> {
+  const res = await fetch(`${API_BASE}/audit-findings/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      resolutionStatus: updated.resolutionStatus,
+      scannedLocation: updated.scannedLocation,
+      scannedStatus: updated.scannedStatus,
+      notes: updated.notes,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to update audit finding in database'));
+  }
+  return mapBackendAuditFinding(await res.json());
+}
+
+export async function deleteAuditFindingApi(id: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/audit-findings/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to delete audit finding from database'));
+  }
 }
 
 export interface NotificationDeliveryRecord {

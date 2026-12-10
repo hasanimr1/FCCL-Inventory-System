@@ -23,6 +23,11 @@ public class Asset : IPlantScoped
     public Guid PlantId { get; set; }
     public Plant? Plant { get; set; }
     public string Location { get; set; } = string.Empty;
+    public int? RackId { get; set; }
+    public Rack? Rack { get; set; }
+    public double? RackUnitStart { get; set; }
+    public double? RackUnitHeight { get; set; }
+    public string? RackFace { get; set; }
     public string? Vendor { get; set; }
     public AssetStatus Status { get; set; }
     public DateTime PurchaseDate { get; set; }

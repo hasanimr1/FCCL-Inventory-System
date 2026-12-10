@@ -12,7 +12,7 @@ public class AuditLog : IPlantScoped
     public string EntityType { get; set; } = string.Empty;
     public int EntityId { get; set; }
     public Guid PlantId { get; set; }
-    public Plant Plant { get; set; } = null!;
+    public Plant? Plant { get; set; }
     public string? OldValue { get; set; }
     public string? NewValue { get; set; }
     public string? ChangeSummary { get; set; }

@@ -40,23 +40,20 @@ public class VendorsController : ControllerBase
         });
     }
 
+    private async Task<Vendor?> FindVendorAsync(string id)
+    {
+        if (int.TryParse(id, out int intId))
+        {
+            var byId = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == intId);
+            if (byId != null) return byId;
+        }
+        return await _db.Vendors.FirstOrDefaultAsync(v => v.Code == id);
+    }
+
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(string id)
     {
-        Vendor? vendor = null;
-        if (int.TryParse(id, out int intId))
-        {
-            vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == intId);
-        }
-
-        if (vendor == null)
-        {
-            // Assuming we might have a Code or similar, but the entity doesn't have it.
-            // If the original controller searched by code, I should add that field to Vendor entity or assume ID search.
-            // Based on original controller: string.Equals(v["code"]?.ToString(), id, StringComparison.OrdinalIgnoreCase)
-            // The Vendor entity I created doesn't have 'Code'. I should add it.
-        }
-
+        var vendor = await FindVendorAsync(id);
         if (vendor == null)
         {
             return NotFound(new { error = $"Vendor with id '{id}' not found." });
@@ -73,20 +70,23 @@ public class VendorsController : ControllerBase
             return BadRequest(new { error = "Vendor name is required." });
         }
 
+        if (string.IsNullOrWhiteSpace(vendor.Code))
+        {
+            vendor.Code = $"VEN-{Random.Shared.Next(100, 999)}";
+        }
+
         _db.Vendors.Add(vendor);
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
+        var plantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser);
+        if (plantId != Guid.Empty)
         {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Registered Vendor",
-            EntityType = "Vendor",
-            EntityId = vendor.Id,
-            ChangeSummary = $"Registered vendor \"{vendor.Name}\""
-        });
-        await _db.SaveChangesAsync();
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Registered Vendor", "Vendor", vendor.Id, plantId,
+                $"Registered vendor \"{vendor.Name}\" ({vendor.Code})");
+            await _db.SaveChangesAsync();
+        }
 
         return CreatedAtAction(nameof(GetAll), new { id = vendor.Id }, vendor);
     }
@@ -94,36 +94,36 @@ public class VendorsController : ControllerBase
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(string id, [FromBody] Vendor updatedVendor)
     {
-        Vendor? existingVendor = null;
-        if (int.TryParse(id, out int intId))
-        {
-            existingVendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == intId);
-        }
-
+        var existingVendor = await FindVendorAsync(id);
         if (existingVendor == null)
         {
             return NotFound(new { error = $"Vendor with id '{id}' not found." });
         }
 
-        existingVendor.Name = updatedVendor.Name;
-        existingVendor.ContactPerson = updatedVendor.ContactPerson;
-        existingVendor.ContactEmail = updatedVendor.ContactEmail;
-        existingVendor.ContactPhone = updatedVendor.ContactPhone;
-        existingVendor.Address = updatedVendor.Address;
+        if (!string.IsNullOrWhiteSpace(updatedVendor.Code))
+            existingVendor.Code = updatedVendor.Code;
+        if (!string.IsNullOrWhiteSpace(updatedVendor.Name))
+            existingVendor.Name = updatedVendor.Name;
+        if (updatedVendor.ContactPerson != null)
+            existingVendor.ContactPerson = updatedVendor.ContactPerson;
+        if (updatedVendor.ContactEmail != null)
+            existingVendor.ContactEmail = updatedVendor.ContactEmail;
+        if (updatedVendor.ContactPhone != null)
+            existingVendor.ContactPhone = updatedVendor.ContactPhone;
+        if (updatedVendor.Address != null)
+            existingVendor.Address = updatedVendor.Address;
 
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
+        var plantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser);
+        if (plantId != Guid.Empty)
         {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Updated Vendor",
-            EntityType = "Vendor",
-            EntityId = existingVendor.Id,
-            ChangeSummary = $"Updated vendor \"{existingVendor.Name}\""
-        });
-        await _db.SaveChangesAsync();
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Updated Vendor", "Vendor", existingVendor.Id, plantId,
+                $"Updated vendor \"{existingVendor.Name}\"");
+            await _db.SaveChangesAsync();
+        }
 
         return Ok(existingVendor);
     }
@@ -131,12 +131,7 @@ public class VendorsController : ControllerBase
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(string id)
     {
-        Vendor? vendor = null;
-        if (int.TryParse(id, out int intId))
-        {
-            vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Id == intId);
-        }
-
+        var vendor = await FindVendorAsync(id);
         if (vendor == null)
         {
             return NotFound(new { error = $"Vendor with id '{id}' not found." });

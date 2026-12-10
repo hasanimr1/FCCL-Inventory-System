@@ -30,7 +30,7 @@ public class WorkOrder : IPlantScoped
     public int? AssetId { get; set; }
     public Asset? Asset { get; set; }
     public Guid PlantId { get; set; }
-    public Plant Plant { get; set; } = null!;
+    public Plant? Plant { get; set; }
     public string Location { get; set; } = string.Empty;
     public WorkOrderPriority Priority { get; set; }
     public string ReporterId { get; set; } = string.Empty; // User ID

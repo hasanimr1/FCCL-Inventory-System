@@ -188,12 +188,14 @@ export interface ChangeEvent {
   newValue: string;
   matchedWorkOrderId?: string;
   isAuthorized: boolean;
-  status: 'Auto-Resolved' | 'Requires Review' | 'Investigating';
+  status: 'Auto-Resolved' | 'Requires Review' | 'Investigating' | 'Resolved';
   technicianAttributed?: string;
+  notes?: string;
 }
 
 export interface Rack {
   id: string;
+  code?: string;
   plantId: PlantId;
   name: string;
   locationRoom: string;

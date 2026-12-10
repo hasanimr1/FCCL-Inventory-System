@@ -12,7 +12,7 @@ import {
   AssetCategory,
   AuditLog,
 } from '../types/inventory.ts';
-import { RegisterSparePartModal, CreateItemCategoryModal, CreatePurchaseRequestModal } from './forms/index.ts';
+import { RegisterSparePartModal, CreateItemCategoryModal, CreatePurchaseRequestModal, ConfirmDialog } from './forms/index.ts';
 import { calculateStockHealth, formatPKR, formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
 import {
   Boxes,
@@ -26,6 +26,8 @@ import {
   Phone,
   PackageCheck,
   Building,
+  Edit3,
+  Trash2,
 } from 'lucide-react';
 
 interface StockAndSparesViewProps {
@@ -47,6 +49,7 @@ interface StockAndSparesViewProps {
   onAddPR?: (pr: PurchaseRequest) => Promise<void> | void;
   onUpdatePendingPO?: (po: PurchaseOrder) => Promise<void> | void;
   onUpdateStockItem?: (id: string, updatedFields: Partial<StockItem>) => Promise<void> | void;
+  onDeleteStockItem?: (id: string) => Promise<void> | void;
 }
 
 export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
@@ -68,6 +71,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
   onAddPR,
   onUpdatePendingPO,
   onUpdateStockItem,
+  onDeleteStockItem,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -82,6 +86,10 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
   const [prModalStockItem, setPrModalStockItem] = useState<StockItem | null>(null);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingStockItem, setEditingStockItem] = useState<StockItem | null>(null);
+  const [deleteConfirmItem, setDeleteConfirmItem] = useState<StockItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [newSku, setNewSku] = useState('SP-');
   const [newName, setNewName] = useState('');
@@ -174,7 +182,10 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
             <span>+ Item Category</span>
           </button>
           <button
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={() => {
+              setEditingStockItem(null);
+              setIsAddModalOpen(true);
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0c4228] hover:bg-[#08301d] rounded-lg transition-colors shadow-xs cursor-pointer"
             title="Form F-04: Register Spare Parts"
           >
@@ -183,6 +194,15 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
           </button>
         </div>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold flex items-center justify-between">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="underline cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Stock Health KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -405,6 +425,31 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                           >
                             Reissue Stock
                           </button>
+                          {onUpdateStockItem && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStockItem(item);
+                                setIsAddModalOpen(true);
+                              }}
+                              aria-label={`Edit spare part ${item.sku}`}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          {onDeleteStockItem && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirmItem(item)}
+                              aria-label={`Delete spare part ${item.sku}`}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -542,7 +587,10 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
           ========================================================================= */}
       <RegisterSparePartModal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setEditingStockItem(null);
+        }}
         completedPOs={completedPOs}
         vendors={vendors}
         itemCategories={itemCategories}
@@ -551,6 +599,32 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
         onRegisterSparePart={onAddNewStockItem}
         onUpdateSparePart={onUpdateStockItem}
         onOpenCreateCategory={() => setIsCategoryModalOpen(true)}
+        initialEditingPart={editingStockItem}
+      />
+
+      <ConfirmDialog
+        isOpen={deleteConfirmItem !== null}
+        title="Delete Spare Part"
+        message={`Delete spare part "${deleteConfirmItem?.name}" (${deleteConfirmItem?.sku}) from the database?`}
+        confirmLabel="Delete"
+        dismissLabel="Cancel"
+        variant="warning"
+        isProcessing={isDeleting}
+        onConfirm={async () => {
+          if (!deleteConfirmItem || !onDeleteStockItem) return;
+          setIsDeleting(true);
+          setActionError(null);
+          try {
+            await onDeleteStockItem(deleteConfirmItem.id);
+            setDeleteConfirmItem(null);
+          } catch (err) {
+            setActionError(err instanceof Error ? err.message : 'Failed to delete spare part.');
+            setDeleteConfirmItem(null);
+          } finally {
+            setIsDeleting(false);
+          }
+        }}
+        onDismiss={() => setDeleteConfirmItem(null)}
       />
 
       {/* =========================================================================

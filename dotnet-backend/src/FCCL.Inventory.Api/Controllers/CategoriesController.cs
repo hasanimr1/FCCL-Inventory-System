@@ -48,20 +48,23 @@ public class CategoriesController : ControllerBase
             return BadRequest(new { error = "Category name is required." });
         }
 
+        if (string.IsNullOrWhiteSpace(category.Code))
+        {
+            category.Code = $"CAT-{Random.Shared.Next(100, 999)}";
+        }
+
         _db.ItemCategories.Add(category);
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
+        var plantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser);
+        if (plantId != Guid.Empty)
         {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Created Item Category",
-            EntityType = "Category",
-            EntityId = category.Id,
-            ChangeSummary = $"Created category \"{category.Name}\" ({category.Code}): {category.Description}"
-        });
-        await _db.SaveChangesAsync();
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Created Item Category", "Category", category.Id, plantId,
+                $"Created category \"{category.Name}\" ({category.Code}): {category.Description}");
+            await _db.SaveChangesAsync();
+        }
 
         return CreatedAtAction(nameof(GetAll), new { id = category.Id }, category);
     }
@@ -82,17 +85,15 @@ public class CategoriesController : ControllerBase
 
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
+        var plantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser);
+        if (plantId != Guid.Empty)
         {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Updated Item Category",
-            EntityType = "Category",
-            EntityId = existingCategory.Id,
-            ChangeSummary = $"Updated category {code} -> {existingCategory.Code} (Name: \"{existingCategory.Name}\", Description: \"{existingCategory.Description}\")"
-        });
-        await _db.SaveChangesAsync();
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Updated Item Category", "Category", existingCategory.Id, plantId,
+                $"Updated category {code} -> {existingCategory.Code} (Name: \"{existingCategory.Name}\", Description: \"{existingCategory.Description}\")");
+            await _db.SaveChangesAsync();
+        }
 
         return Ok(existingCategory);
     }

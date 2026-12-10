@@ -70,24 +70,125 @@ public class SparePartsController : ControllerBase
         {
             return BadRequest(new { error = "Spare part name is required." });
         }
+        if (part.CurrentQuantity < 0 || part.MinimumThreshold < 0 || part.UnitPrice < 0)
+        {
+            return BadRequest(new { error = "Stock quantities and unit price cannot be negative." });
+        }
+
+        if (string.IsNullOrWhiteSpace(part.SKU))
+        {
+            part.SKU = $"SKU-{DateTime.UtcNow.Year}-{Random.Shared.Next(1000, 9999)}";
+        }
+        part.SKU = part.SKU.Trim();
+        part.Name = part.Name.Trim();
+        if (part.ReorderPoint <= 0)
+        {
+            part.ReorderPoint = Math.Max(part.MinimumThreshold + 2, 5);
+        }
+        if (part.LeadTimeDays <= 0)
+        {
+            part.LeadTimeDays = 5;
+        }
+        part.LastRestocked ??= DateTime.UtcNow;
+        part.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, part.PlantId);
+
+        if (await _db.SpareParts.AnyAsync(s => s.SKU == part.SKU && s.PlantId == part.PlantId))
+        {
+            return Conflict(new { error = $"Spare part with SKU '{part.SKU}' already exists." });
+        }
 
         _db.SpareParts.Add(part);
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Registered Spare Part",
-            EntityType = "SparePart",
-            EntityId = part.Id,
-            PlantId = part.PlantId,
-            ChangeSummary = $"Registered spare part {part.Name} ({part.SKU})"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Registered Spare Part", "StockItem", part.Id, part.PlantId,
+            $"Registered spare part {part.Name} ({part.SKU})");
         await _db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetById), new { id = part.Id }, part);
+    }
+
+    [HttpPost("{id}/restock")]
+    public async Task<IActionResult> Restock(string id, [FromBody] RestockSpareRequest request)
+    {
+        var part = await FindPartAsync(id);
+        if (part == null) return NotFound(new { error = $"Spare part '{id}' not found." });
+        if (request.Quantity <= 0) return BadRequest(new { error = "Restock quantity must be positive." });
+
+        part.CurrentQuantity += request.Quantity;
+        part.LastRestocked = DateTime.UtcNow;
+        if (request.MinThreshold.HasValue && request.MinThreshold.Value >= 0)
+        {
+            part.MinimumThreshold = request.MinThreshold.Value;
+        }
+
+        _db.StockTransactions.Add(new StockTransaction
+        {
+            SparePartId = part.Id,
+            PlantId = part.PlantId,
+            Type = TransactionType.Receipt,
+            Quantity = request.Quantity,
+            Timestamp = DateTime.UtcNow,
+            ActorId = _currentUser.UserId != Guid.Empty ? _currentUser.UserId.ToString() : "system",
+            Reason = "Stock replenishment",
+            PurchaseOrderReference = request.PoNumber
+        });
+
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Restocked Spare Part", "SparePart", part.Id, part.PlantId,
+            $"Restocked +{request.Quantity} units of {part.SKU} via {request.PoNumber}");
+        await _db.SaveChangesAsync();
+
+        return Ok(part);
+    }
+
+    [HttpPost("{id}/issue")]
+    public async Task<IActionResult> Issue(string id, [FromBody] IssueSpareRequest request)
+    {
+        var part = await FindPartAsync(id);
+        if (part == null) return NotFound(new { error = $"Spare part '{id}' not found." });
+        if (request.Quantity <= 0) return BadRequest(new { error = "Issue quantity must be positive." });
+
+        part.CurrentQuantity = Math.Max(0, part.CurrentQuantity - request.Quantity);
+
+        int? relatedAssetId = null;
+        if (!string.IsNullOrWhiteSpace(request.AssetTag))
+        {
+            var asset = await _db.Assets.FirstOrDefaultAsync(a => a.AssetTag == request.AssetTag);
+            relatedAssetId = asset?.Id;
+        }
+
+        _db.StockTransactions.Add(new StockTransaction
+        {
+            SparePartId = part.Id,
+            PlantId = part.PlantId,
+            Type = TransactionType.Issue,
+            Quantity = request.Quantity,
+            Timestamp = DateTime.UtcNow,
+            ActorId = _currentUser.UserId != Guid.Empty ? _currentUser.UserId.ToString() : "system",
+            Reason = request.Reason ?? string.Empty,
+            RelatedAssetId = relatedAssetId
+        });
+
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Issued Spare Part", "SparePart", part.Id, part.PlantId,
+            $"Issued {request.Quantity} unit(s) of {part.SKU} to {request.AssetTag}");
+        await _db.SaveChangesAsync();
+
+        return Ok(part);
+    }
+
+    private async Task<SparePart?> FindPartAsync(string id)
+    {
+        if (int.TryParse(id, out int intId))
+        {
+            var byId = await _db.SpareParts.FirstOrDefaultAsync(s => s.Id == intId);
+            if (byId != null) return byId;
+        }
+        return await _db.SpareParts.FirstOrDefaultAsync(s => s.SKU == id);
     }
 
     [HttpPut("{id}")]
@@ -109,28 +210,35 @@ public class SparePartsController : ControllerBase
             return NotFound(new { error = $"Spare part '{id}' not found." });
         }
 
-        // Apply updates
-        existingPart.Name = updatedPart.Name;
-        existingPart.SKU = updatedPart.SKU;
-        existingPart.Category = updatedPart.Category;
+        if (updatedPart.CurrentQuantity < 0 || updatedPart.MinimumThreshold < 0 || updatedPart.UnitPrice < 0)
+        {
+            return BadRequest(new { error = "Stock quantities and unit price cannot be negative." });
+        }
+
+        if (!string.IsNullOrWhiteSpace(updatedPart.Name))
+            existingPart.Name = updatedPart.Name.Trim();
+        if (!string.IsNullOrWhiteSpace(updatedPart.SKU))
+            existingPart.SKU = updatedPart.SKU.Trim();
+        if (!string.IsNullOrWhiteSpace(updatedPart.Category))
+            existingPart.Category = updatedPart.Category.Trim();
+        if (updatedPart.Vendor != null)
+            existingPart.Vendor = updatedPart.Vendor;
         existingPart.CurrentQuantity = updatedPart.CurrentQuantity;
         existingPart.MinimumThreshold = updatedPart.MinimumThreshold;
+        if (updatedPart.ReorderPoint > 0)
+            existingPart.ReorderPoint = updatedPart.ReorderPoint;
         existingPart.UnitPrice = updatedPart.UnitPrice;
-        existingPart.ShelfLocation = updatedPart.ShelfLocation;
+        if (updatedPart.LeadTimeDays > 0)
+            existingPart.LeadTimeDays = updatedPart.LeadTimeDays;
+        if (!string.IsNullOrWhiteSpace(updatedPart.ShelfLocation))
+            existingPart.ShelfLocation = updatedPart.ShelfLocation.Trim();
 
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Updated Spare Part",
-            EntityType = "SparePart",
-            EntityId = existingPart.Id,
-            PlantId = existingPart.PlantId,
-            ChangeSummary = $"Updated spare part {existingPart.Name} ({existingPart.SKU})"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Updated Spare Part", "StockItem", existingPart.Id, existingPart.PlantId,
+            $"Updated spare part {existingPart.Name} ({existingPart.SKU})");
         await _db.SaveChangesAsync();
 
         return Ok(existingPart);
@@ -139,25 +247,28 @@ public class SparePartsController : ControllerBase
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(string id)
     {
-        SparePart? part = null;
-        if (int.TryParse(id, out int intId))
-        {
-            part = await _db.SpareParts.FirstOrDefaultAsync(s => s.Id == intId);
-        }
-
-        if (part == null)
-        {
-            part = await _db.SpareParts.FirstOrDefaultAsync(s => s.SKU == id);
-        }
-
+        var part = await FindPartAsync(id);
         if (part == null)
         {
             return NotFound(new { error = $"Spare part '{id}' not found." });
         }
 
+        var transactions = await _db.StockTransactions.Where(t => t.SparePartId == part.Id).ToListAsync();
+        if (transactions.Count > 0)
+        {
+            _db.StockTransactions.RemoveRange(transactions);
+        }
+
         _db.SpareParts.Remove(part);
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Deleted Spare Part", "StockItem", part.Id, part.PlantId,
+            $"Deleted spare part {part.Name} ({part.SKU})");
         await _db.SaveChangesAsync();
 
         return NoContent();
     }
 }
+
+public record RestockSpareRequest(int Quantity, string? PoNumber, int? MinThreshold);
+public record IssueSpareRequest(int Quantity, string? AssetTag, string? Reason);

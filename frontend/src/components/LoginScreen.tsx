@@ -9,6 +9,7 @@ import {
 import {
   requestChallengeApi,
   verifyLoginApi,
+  fetchLoginUsersApi,
 } from '../utils/apiService.ts';
 import fcclLogo from '../Assets/FCCL logo.png';
 import {
@@ -40,6 +41,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [lockCountdown, setLockCountdown] = useState<number>(0);
 
   const currentUser = usersState.find((u) => u.username === selectedUsername) || usersState[0];
+
+  useEffect(() => {
+    let active = true;
+    fetchLoginUsersApi().then((apiUsers) => {
+      if (!active || !apiUsers || apiUsers.length === 0) return;
+      setUsersState(apiUsers);
+      setSelectedUsername((prev) =>
+        apiUsers.some((u) => u.username === prev) ? prev : apiUsers[0].username
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Generate fresh challenge when username changes
   const refreshChallenge = async () => {

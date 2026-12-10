@@ -71,20 +71,20 @@ public class EmployeesController : ControllerBase
             return BadRequest(new { error = "Employee name is required." });
         }
 
+        if (string.IsNullOrWhiteSpace(employee.EmployeeNumber))
+        {
+            employee.EmployeeNumber = $"EMP-{DateTime.UtcNow.Year}-{Random.Shared.Next(1000, 9999)}";
+        }
+
+        employee.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, employee.PlantId);
+
         _db.Employees.Add(employee);
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Registered Employee",
-            EntityType = "Employee",
-            EntityId = employee.Id,
-            PlantId = employee.PlantId,
-            ChangeSummary = $"Registered employee {employee.Name} ({employee.EmployeeNumber}) in {employee.Department}"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Registered Employee", "Employee", employee.Id, employee.PlantId,
+            $"Registered employee {employee.Name} ({employee.EmployeeNumber}) in {employee.Department}");
         await _db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetById), new { id = employee.Id }, employee);
@@ -109,26 +109,24 @@ public class EmployeesController : ControllerBase
             return NotFound(new { error = $"Employee '{id}' not found." });
         }
 
-        // Apply updates
-        existingEmployee.Name = updatedEmployee.Name;
-        existingEmployee.Department = updatedEmployee.Department;
-        existingEmployee.JobTitle = updatedEmployee.JobTitle;
-        existingEmployee.ContactDetails = updatedEmployee.ContactDetails;
+        if (!string.IsNullOrWhiteSpace(updatedEmployee.EmployeeNumber))
+            existingEmployee.EmployeeNumber = updatedEmployee.EmployeeNumber;
+        if (!string.IsNullOrWhiteSpace(updatedEmployee.Name))
+            existingEmployee.Name = updatedEmployee.Name;
+        if (!string.IsNullOrWhiteSpace(updatedEmployee.Department))
+            existingEmployee.Department = updatedEmployee.Department;
+        if (!string.IsNullOrWhiteSpace(updatedEmployee.JobTitle))
+            existingEmployee.JobTitle = updatedEmployee.JobTitle;
+        if (!string.IsNullOrWhiteSpace(updatedEmployee.ContactDetails))
+            existingEmployee.ContactDetails = updatedEmployee.ContactDetails;
         existingEmployee.IsActive = updatedEmployee.IsActive;
 
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Updated Employee",
-            EntityType = "Employee",
-            EntityId = existingEmployee.Id,
-            PlantId = existingEmployee.PlantId,
-            ChangeSummary = $"Updated employee details for {existingEmployee.Name} (Dept: {existingEmployee.Department})"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Updated Employee", "Employee", existingEmployee.Id, existingEmployee.PlantId,
+            $"Updated employee details for {existingEmployee.Name} (Dept: {existingEmployee.Department})");
         await _db.SaveChangesAsync();
 
         return Ok(existingEmployee);

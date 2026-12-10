@@ -91,6 +91,7 @@ public class AuditTrailController : ControllerBase
             log.ActorId = _currentUser.UserId.ToString();
             log.ActorRole = _currentUser.Role;
         }
+        log.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, log.PlantId);
 
         _db.AuditLogs.Add(log);
         await _db.SaveChangesAsync();

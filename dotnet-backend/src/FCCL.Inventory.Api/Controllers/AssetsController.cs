@@ -101,32 +101,62 @@ public class AssetsController : ControllerBase
             asset.AssetTag = $"AST-{DateTime.UtcNow.Year}-{new Random().Next(1000, 9999)}";
         }
 
-        if (asset.PlantId == Guid.Empty || !await _db.Plants.AnyAsync(p => p.Id == asset.PlantId))
+        asset.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, asset.PlantId);
+        if (asset.RackId.HasValue && (asset.RackId.Value <= 0 || !await _db.Racks.AnyAsync(r => r.Id == asset.RackId.Value)))
         {
-            var defaultPlant = await _db.Plants.FirstOrDefaultAsync();
-            if (defaultPlant != null)
-            {
-                asset.PlantId = defaultPlant.Id;
-            }
+            asset.RackId = null;
         }
 
         _db.Assets.Add(asset);
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Registered Asset",
-            EntityType = "Asset",
-            EntityId = asset.Id,
-            PlantId = asset.PlantId,
-            ChangeSummary = $"Registered device {asset.AssetTag} ({asset.Model}, SN: {asset.SerialNumber})"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Registered Asset", "Asset", asset.Id, asset.PlantId,
+            $"Registered device {asset.AssetTag} ({asset.Model}, SN: {asset.SerialNumber})");
         await _db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetAsset), new { id = asset.Id }, asset);
+    }
+
+    [HttpPost("{id}/issue")]
+    public async Task<IActionResult> IssueAsset(string id, [FromBody] IssueAssetRequest request)
+    {
+        Asset? asset = null;
+        if (int.TryParse(id, out int intId))
+        {
+            asset = await _db.Assets.FirstOrDefaultAsync(a => a.Id == intId);
+        }
+        if (asset == null)
+        {
+            asset = await _db.Assets.FirstOrDefaultAsync(a => a.AssetTag == id);
+        }
+        if (asset == null)
+        {
+            return NotFound(new { error = $"Asset '{id}' not found." });
+        }
+
+        if (int.TryParse(request.EmployeeId, out int empId) &&
+            await _db.Employees.AnyAsync(e => e.Id == empId))
+        {
+            asset.AssignedEmployeeId = empId;
+        }
+
+        asset.Status = AssetStatus.InUse;
+        if (!string.IsNullOrWhiteSpace(request.Notes))
+        {
+            asset.Notes = request.Notes;
+        }
+
+        await _db.SaveChangesAsync();
+
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Issued Asset", "Asset", asset.Id, asset.PlantId,
+            $"Issued asset {asset.AssetTag} to employee '{request.EmployeeId}'");
+        await _db.SaveChangesAsync();
+
+        return Ok(asset);
     }
 
     [HttpPut("{id}")]
@@ -148,27 +178,44 @@ public class AssetsController : ControllerBase
             return NotFound(new { error = $"Asset with id or tag '{id}' not found." });
         }
 
-        // Apply updates
-        existingAsset.Model = updatedAsset.Model;
-        existingAsset.SerialNumber = updatedAsset.SerialNumber;
+        if (!string.IsNullOrWhiteSpace(updatedAsset.Model))
+            existingAsset.Model = updatedAsset.Model;
+        if (!string.IsNullOrWhiteSpace(updatedAsset.SerialNumber))
+            existingAsset.SerialNumber = updatedAsset.SerialNumber;
+        if (!string.IsNullOrWhiteSpace(updatedAsset.Type))
+            existingAsset.Type = updatedAsset.Type;
+        if (!string.IsNullOrWhiteSpace(updatedAsset.Brand))
+            existingAsset.Brand = updatedAsset.Brand;
+        if (!string.IsNullOrWhiteSpace(updatedAsset.Location))
+            existingAsset.Location = updatedAsset.Location;
+        if (updatedAsset.Vendor != null)
+            existingAsset.Vendor = updatedAsset.Vendor;
+        if (updatedAsset.PurchaseCost > 0)
+            existingAsset.PurchaseCost = updatedAsset.PurchaseCost;
+        if (updatedAsset.WarrantyEndDate.HasValue)
+            existingAsset.WarrantyEndDate = updatedAsset.WarrantyEndDate;
+        if (updatedAsset.AssignedEmployeeId.HasValue)
+            existingAsset.AssignedEmployeeId = updatedAsset.AssignedEmployeeId;
+        if (updatedAsset.RackId.HasValue)
+            existingAsset.RackId = updatedAsset.RackId.Value > 0 ? updatedAsset.RackId : null;
+        if (updatedAsset.RackUnitStart.HasValue)
+            existingAsset.RackUnitStart = updatedAsset.RackUnitStart;
+        if (updatedAsset.RackUnitHeight.HasValue)
+            existingAsset.RackUnitHeight = updatedAsset.RackUnitHeight;
+        if (updatedAsset.RackFace != null)
+            existingAsset.RackFace = updatedAsset.RackFace;
+        if (updatedAsset.Notes != null)
+            existingAsset.Notes = updatedAsset.Notes;
+        if (updatedAsset.CustomSpecifications != null)
+            existingAsset.CustomSpecifications = updatedAsset.CustomSpecifications;
         existingAsset.Status = updatedAsset.Status;
-        existingAsset.Location = updatedAsset.Location;
-        existingAsset.PurchaseCost = updatedAsset.PurchaseCost;
-        // ... update other fields ...
 
         await _db.SaveChangesAsync();
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorId = _currentUser.UserId.ToString(),
-            ActorRole = _currentUser.Role,
-            Timestamp = DateTime.UtcNow,
-            Action = "Updated Asset",
-            EntityType = "Asset",
-            EntityId = existingAsset.Id,
-            PlantId = existingAsset.PlantId,
-            ChangeSummary = $"Updated asset {existingAsset.AssetTag} ({existingAsset.Model})"
-        });
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Updated Asset", "Asset", existingAsset.Id, existingAsset.PlantId,
+            $"Updated asset {existingAsset.AssetTag} ({existingAsset.Model})");
         await _db.SaveChangesAsync();
 
         return Ok(existingAsset);
@@ -199,3 +246,5 @@ public class AssetsController : ControllerBase
         return NoContent();
     }
 }
+
+public record IssueAssetRequest(string EmployeeId, string? Notes, string? IssuedBy);
