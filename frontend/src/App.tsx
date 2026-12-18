@@ -56,6 +56,7 @@ import { WorkOrdersView } from './components/WorkOrdersView.tsx';
 import { AuditTrailView } from './components/AuditTrailView.tsx';
 import { AdminUsersView } from './components/AdminUsersView.tsx';
 import { LiveMonitoringBoard } from './components/LiveMonitoringBoard.tsx';
+import { ProfileView } from './components/ProfileView.tsx';
 import { PhysicalAuditScannerModal } from './components/PhysicalAuditScannerModal.tsx';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import {
@@ -103,6 +104,8 @@ import {
   updateAuditFindingApi,
   deleteAuditFindingApi,
   checkBackendHealth,
+  logoutApi,
+  heartbeatApi,
   BackendStatus,
 } from './utils/apiService.ts';
 import { MinimizedTabsDock } from './components/forms/index.ts';
@@ -327,11 +330,15 @@ export default function App() {
     syncData();
   }, [currentUser]);
 
-  // Synchronize role change when currentUser updates
+  // Synchronize role change when currentUser updates & send session heartbeat
   useEffect(() => {
-    if (currentUser) {
-      setCurrentRole(currentUser.role);
-    }
+    if (!currentUser) return;
+    setCurrentRole(currentUser.role);
+    heartbeatApi();
+    const hb = setInterval(() => {
+      heartbeatApi();
+    }, 60_000);
+    return () => clearInterval(hb);
   }, [currentUser]);
 
   // PKT Clock timer
@@ -1195,7 +1202,7 @@ export default function App() {
         pktTime={pktTime}
         currentUserName={currentUser.fullName}
         onSignOut={() => {
-          localStorage.removeItem('fccl_jwt_token');
+          logoutApi();
           setCurrentUser(null);
         }}
         onGoBack={handleGoBack}
@@ -1501,6 +1508,17 @@ export default function App() {
                 <AdminUsersView
                   currentRole={currentRole}
                   currentUsername={currentUser.username}
+                />
+              </div>
+            )}
+
+            {activeTab === 'profile' && (
+              <div className="animate-in fade-in duration-300">
+                <ProfileView
+                  currentUser={currentUser}
+                  onProfileUpdated={(updated) => {
+                    setCurrentUser((prev) => (prev ? { ...prev, ...updated } : prev));
+                  }}
                 />
               </div>
             )}

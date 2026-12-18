@@ -28,7 +28,7 @@ builder.Services.AddCors(options =>
         });
 });
 
-// JWT Authentication (explicitly override AddIdentity's cookie defaults)
+// JWT Authentication (explicitly override Identity's cookie defaults for API routes)
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;

@@ -4,11 +4,10 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using FCCL.Inventory.Domain.Entities;
-using FCCL.Inventory.Domain.Interfaces;
 using FCCL.Inventory.Infrastructure.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 namespace FCCL.Inventory.Api.Controllers;
@@ -18,230 +17,365 @@ namespace FCCL.Inventory.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _userManager;
-    private readonly SignInManager<ApplicationUser> _signInManager;
     private readonly IConfiguration _configuration;
-    private readonly IApplicationDbContext _db;
 
-    private static readonly ConcurrentDictionary<string, ChallengeEntry> Challenges = new();
-
-    private static readonly Dictionary<string, string> FallbackDemoPins =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["admin@fccl.com.pk"] = "841295",
-            ["imran.ashraf@fccl.com.pk"] = "628149",
-            ["tariq.m@fccl.com.pk"] = "491732",
-            ["waqas.auditor@fccl.com.pk"] = "358214",
-        };
+    private sealed record PinChallenge(string UserId, int[] Positions, DateTime ExpiresAt);
+    private static readonly ConcurrentDictionary<string, PinChallenge> _challenges = new();
 
     public AuthController(
         UserManager<ApplicationUser> userManager,
-        SignInManager<ApplicationUser> signInManager,
-        IConfiguration configuration,
-        IApplicationDbContext db)
+        IConfiguration configuration)
     {
         _userManager = userManager;
-        _signInManager = signInManager;
         _configuration = configuration;
-        _db = db;
     }
 
-    [HttpGet("users")]
-    public async Task<IActionResult> GetLoginUsers()
+    private async Task<ApplicationUser?> FindUserByIdentifierAsync(string identifier)
     {
-        var activeUsers = await _userManager.Users
-            .Where(u => u.IsActive && !string.IsNullOrWhiteSpace(u.PinDigitHashesJson))
-            .OrderBy(u => u.UserName)
-            .ToListAsync();
+        if (string.IsNullOrWhiteSpace(identifier)) return null;
+        var trimmed = identifier.Trim();
+        return await _userManager.FindByNameAsync(trimmed)
+            ?? await _userManager.FindByEmailAsync(trimmed);
+    }
 
-        var result = new List<object>(activeUsers.Count);
-        foreach (var u in activeUsers)
+    [HttpGet("lookup")]
+    [AllowAnonymous]
+    public async Task<IActionResult> LookupUser([FromQuery] string userId)
+    {
+        var user = await FindUserByIdentifierAsync(userId);
+        if (user == null)
+            return Ok(new { found = false });
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
+            ?? roles.FirstOrDefault()
+            ?? "Employee";
+
+        var isLocked = user.LockedUntil.HasValue && user.LockedUntil.Value > DateTime.UtcNow;
+
+        return Ok(new
         {
-            var roles = await _userManager.GetRolesAsync(u);
-            result.Add(new
-            {
-                id = u.Id,
-                username = u.UserName,
-                fullName = u.FullName,
-                role = roles.FirstOrDefault() ?? "Employee",
-                plantId = string.IsNullOrWhiteSpace(u.PlantId) ? "plant-1" : u.PlantId,
-                department = u.Department,
-                failedAttempts = u.FailedAttempts,
-                lockedUntil = u.LockedUntil,
-            });
-        }
-
-        return Ok(result);
+            found = true,
+            userId = user.UserName,
+            fullName = user.FullName,
+            designation = user.Designation,
+            department = user.Department,
+            role = primaryRole,
+            isActive = user.IsActive,
+            isLocked,
+            lockedUntil = user.LockedUntil
+        });
     }
 
     [HttpPost("challenge")]
+    [AllowAnonymous]
     public async Task<IActionResult> RequestChallenge([FromBody] ChallengeRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Username))
+        var user = await FindUserByIdentifierAsync(request.Username);
+        if (user == null)
+            return NotFound(new { error = "User ID not found. Contact your System Admin." });
+
+        if (!user.IsActive)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "This account is deactivated. Contact your System Admin." });
+
+        if (user.LockedUntil.HasValue)
         {
-            return BadRequest(new { error = "Username is required." });
+            if (user.LockedUntil.Value > DateTime.UtcNow)
+            {
+                var remainingSec = (int)Math.Ceiling((user.LockedUntil.Value - DateTime.UtcNow).TotalSeconds);
+                return StatusCode(423, new
+                {
+                    locked = true,
+                    remainingSeconds = remainingSec,
+                    message = "This account is locked for 15 minutes. A System Admin can unlock it sooner."
+                });
+            }
+            user.LockedUntil = null;
+            user.FailedAttempts = 0;
+            await _userManager.UpdateAsync(user);
         }
 
-        var now = DateTime.UtcNow;
-        foreach (var kvp in Challenges)
-        {
-            if (kvp.Value.ExpiresAtUtc < now)
-            {
-                Challenges.TryRemove(kvp.Key, out _);
-            }
-        }
-
-        var user = await _userManager.FindByNameAsync(request.Username.Trim());
-        int pinLen = 6;
-        if (user != null && !string.IsNullOrWhiteSpace(user.PinDigitHashesJson))
-        {
-            try
-            {
-                var list = System.Text.Json.JsonSerializer.Deserialize<List<string>>(user.PinDigitHashesJson);
-                if (list != null && list.Count >= 3) pinLen = list.Count;
-            }
-            catch
-            {
-                // Keep default 6
-            }
-        }
-
-        var positions = Enumerable.Range(1, pinLen)
-            .OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue))
-            .Take(3)
-            .OrderBy(p => p)
-            .ToArray();
-
+        var positions = PickThreePositions();
         var token = Guid.NewGuid().ToString("N");
-        Challenges[token] = new ChallengeEntry(request.Username.Trim(), positions, now.AddMinutes(10));
+        var expiresAt = DateTime.UtcNow.AddMinutes(5);
+        _challenges[token] = new PinChallenge(user.Id, positions, expiresAt);
 
-        return Ok(new { challengeToken = token, positions });
+        // Opportunistic cleanup of expired challenges
+        foreach (var kvp in _challenges)
+        {
+            if (kvp.Value.ExpiresAt < DateTime.UtcNow)
+                _challenges.TryRemove(kvp.Key, out _);
+        }
+
+        return Ok(new
+        {
+            challengeToken = token,
+            positions,
+            expiresAt
+        });
     }
 
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequest request)
+    [AllowAnonymous]
+    public async Task<IActionResult> Login([FromBody] PartialLoginRequest request)
     {
-        if (string.IsNullOrWhiteSpace(request.Username))
-        {
-            return BadRequest(new { error = "Username is required." });
-        }
-
-        var user = await _userManager.FindByNameAsync(request.Username.Trim());
+        var user = await FindUserByIdentifierAsync(request.Username);
         if (user == null)
-        {
-            return Unauthorized(new { error = "User account not found." });
-        }
+            return Unauthorized(new { success = false, message = "User ID not found." });
 
         if (!user.IsActive)
-        {
-            return Unauthorized(new { message = "User account is inactive. Contact System Admin." });
-        }
-
-        if (!string.IsNullOrWhiteSpace(request.Password))
-        {
-            var result = await _signInManager.CheckPasswordSignInAsync(user, request.Password, false);
-            if (!result.Succeeded)
-            {
-                return Unauthorized(new { error = "Invalid username or password." });
-            }
-
-            var token = await GenerateJwtToken(user);
-            return Ok(new { success = true, token, user = new { user.Id, user.UserName, user.FullName } });
-        }
-
-        if (string.IsNullOrWhiteSpace(request.ChallengeToken) || request.SubmittedDigits == null)
-        {
-            return BadRequest(new { error = "Password or partial-PIN challenge digits are required." });
-        }
+            return StatusCode(StatusCodes.Status403Forbidden, new { success = false, message = "This account is deactivated." });
 
         if (user.LockedUntil.HasValue && user.LockedUntil.Value > DateTime.UtcNow)
         {
-            var remaining = (int)Math.Ceiling((user.LockedUntil.Value - DateTime.UtcNow).TotalSeconds);
-            return Unauthorized(new
+            var remainingSec = (int)Math.Ceiling((user.LockedUntil.Value - DateTime.UtcNow).TotalSeconds);
+            return StatusCode(423, new
             {
+                success = false,
                 locked = true,
-                remainingSeconds = remaining,
-                message = $"Account is locked. Try again in {Math.Ceiling(remaining / 60.0)} minute(s)."
+                remainingSeconds = remainingSec,
+                message = "Too many attempts. This account is locked for 15 minutes. A System Admin can unlock it sooner."
             });
         }
 
-        if (!Challenges.TryRemove(request.ChallengeToken, out var challenge) ||
-            challenge.ExpiresAtUtc < DateTime.UtcNow ||
-            !challenge.Username.Equals(request.Username.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(request.ChallengeToken) ||
+            !_challenges.TryRemove(request.ChallengeToken, out var challenge) ||
+            challenge.UserId != user.Id ||
+            challenge.ExpiresAt < DateTime.UtcNow)
         {
-            return Unauthorized(new { message = "Challenge expired or invalid. Please retry." });
+            return Unauthorized(new { success = false, expired = true, message = "This code has expired. Please request new digits." });
         }
 
-        bool allMatched;
-        if (!string.IsNullOrWhiteSpace(user.PinSalt) && !string.IsNullOrWhiteSpace(user.PinDigitHashesJson))
+        bool allMatched = request.SubmittedDigits != null;
+        if (allMatched)
         {
-            allMatched = PinCredentialHelper.VerifyPartialDigits(
-                user.PinSalt,
-                user.PinDigitHashesJson,
-                challenge.Positions,
-                request.SubmittedDigits);
-        }
-        else if (FallbackDemoPins.TryGetValue(user.UserName!, out var fallbackPin))
-        {
-            allMatched = challenge.Positions.All(pos =>
-                request.SubmittedDigits.TryGetValue(pos, out var digit) &&
-                pos >= 1 && pos <= fallbackPin.Length &&
-                fallbackPin[pos - 1].ToString() == digit);
-        }
-        else
-        {
-            return Unauthorized(new { message = "Partial-PIN authentication is not configured for this user." });
+            foreach (var pos in challenge.Positions)
+            {
+                if (!request.SubmittedDigits!.TryGetValue(pos, out var digit) ||
+                    !PinSecurityHelper.VerifyDigit(user.PinSalt, user.PinDigitHashes, pos, digit))
+                {
+                    allMatched = false;
+                    break;
+                }
+            }
         }
 
         if (!allMatched)
         {
             user.FailedAttempts += 1;
-            const int maxAttempts = 5;
-            if (user.FailedAttempts >= maxAttempts)
+            if (user.FailedAttempts >= 3)
             {
                 user.LockedUntil = DateTime.UtcNow.AddMinutes(15);
                 await _userManager.UpdateAsync(user);
-                return Unauthorized(new
+                return StatusCode(423, new
                 {
+                    success = false,
                     locked = true,
                     remainingSeconds = 900,
-                    remainingAttempts = 0,
-                    message = "Maximum login attempts exceeded (5). Account locked for 15 minutes."
+                    message = "Too many attempts. This account is locked for 15 minutes. A System Admin can unlock it sooner."
                 });
             }
 
             await _userManager.UpdateAsync(user);
-            int left = maxAttempts - user.FailedAttempts;
+            var remaining = 3 - user.FailedAttempts;
             return Unauthorized(new
             {
+                success = false,
                 locked = false,
-                remainingAttempts = left,
-                message = $"Incorrect digits entered. {left} attempt{(left == 1 ? "" : "s")} remaining before security lockout."
+                attemptsRemaining = remaining,
+                message = $"Those digits are not right. {remaining} {(remaining == 1 ? "attempt" : "attempts")} left before the account locks."
             });
         }
 
+        // Success
         user.FailedAttempts = 0;
         user.LockedUntil = null;
+        user.IsLoggedIn = true;
+        user.LastLoginAt = DateTime.UtcNow;
+        user.LastActivityAt = DateTime.UtcNow;
         await _userManager.UpdateAsync(user);
 
-        var jwt = await GenerateJwtToken(user);
         var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
+            ?? roles.FirstOrDefault()
+            ?? "Employee";
+
+        var jwt = await GenerateJwtToken(user, roles);
+
         return Ok(new
         {
             success = true,
             token = jwt,
             user = new
             {
-                user.Id,
+                id = user.Id,
                 username = user.UserName,
-                user.FullName,
-                role = roles.FirstOrDefault() ?? "Employee",
-                user.Department,
-                user.PlantId
+                fullName = user.FullName,
+                designation = user.Designation,
+                department = user.Department,
+                role = primaryRole,
+                plantId = user.PlantId
             }
         });
     }
 
-    private async Task<string> GenerateJwtToken(ApplicationUser user)
+    [HttpPost("logout")]
+    [Authorize]
+    public async Task<IActionResult> Logout()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (!string.IsNullOrEmpty(userId))
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user != null)
+            {
+                user.IsLoggedIn = false;
+                await _userManager.UpdateAsync(user);
+            }
+        }
+        return Ok(new { success = true });
+    }
+
+    [HttpPost("heartbeat")]
+    [Authorize]
+    public async Task<IActionResult> Heartbeat()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (!string.IsNullOrEmpty(userId))
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user != null)
+            {
+                user.IsLoggedIn = true;
+                user.LastActivityAt = DateTime.UtcNow;
+                await _userManager.UpdateAsync(user);
+            }
+        }
+        return Ok(new { ok = true });
+    }
+
+    [HttpGet("me")]
+    [Authorize]
+    public async Task<IActionResult> GetMyProfile()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (string.IsNullOrEmpty(userId)) return Unauthorized();
+
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return NotFound();
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
+            ?? roles.FirstOrDefault()
+            ?? "Employee";
+
+        return Ok(new
+        {
+            id = user.Id,
+            username = user.UserName,
+            fullName = user.FullName,
+            designation = user.Designation,
+            department = user.Department,
+            plantId = user.PlantId,
+            role = primaryRole
+        });
+    }
+
+    [HttpPut("profile")]
+    [Authorize]
+    public async Task<IActionResult> UpdateMyProfile([FromBody] UpdateProfileRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (string.IsNullOrEmpty(userId)) return Unauthorized();
+
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return NotFound();
+
+        if (request.Designation != null)
+            user.Designation = request.Designation.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Location))
+            user.PlantId = request.Location.Trim();
+        if (request.Department != null)
+            user.Department = request.Department.Trim();
+
+        await _userManager.UpdateAsync(user);
+
+        var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
+            ?? roles.FirstOrDefault()
+            ?? "Employee";
+
+        return Ok(new
+        {
+            success = true,
+            user = new
+            {
+                id = user.Id,
+                username = user.UserName,
+                fullName = user.FullName,
+                designation = user.Designation,
+                department = user.Department,
+                plantId = user.PlantId,
+                role = primaryRole
+            }
+        });
+    }
+
+    [HttpPost("change-pin")]
+    [Authorize]
+    public async Task<IActionResult> ChangeMyPin([FromBody] ChangePinRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (string.IsNullOrEmpty(userId)) return Unauthorized();
+
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null) return NotFound();
+
+        if (string.IsNullOrWhiteSpace(request.CurrentPin) || request.CurrentPin.Length != 6 || !request.CurrentPin.All(char.IsDigit))
+            return BadRequest(new { error = "Current PIN must be exactly 6 numeric digits." });
+
+        if (string.IsNullOrWhiteSpace(request.NewPin) || request.NewPin.Length != 6 || !request.NewPin.All(char.IsDigit))
+            return BadRequest(new { error = "New PIN must be exactly 6 numeric digits." });
+
+        if (!string.IsNullOrEmpty(user.PinDigitHashes))
+        {
+            for (int pos = 1; pos <= 6; pos++)
+            {
+                if (!PinSecurityHelper.VerifyDigit(user.PinSalt, user.PinDigitHashes, pos, request.CurrentPin[pos - 1].ToString()))
+                {
+                    return BadRequest(new { error = "Current PIN is incorrect." });
+                }
+            }
+        }
+
+        var (salt, hashesJson) = PinSecurityHelper.CreatePinHashes(request.NewPin);
+        user.PinSalt = salt;
+        user.PinDigitHashes = hashesJson;
+        await _userManager.UpdateAsync(user);
+
+        return Ok(new { success = true, message = "Your 6-digit PIN has been updated." });
+    }
+
+    private static int[] PickThreePositions()
+    {
+        var pool = new List<int> { 1, 2, 3, 4, 5, 6 };
+        var selected = new int[3];
+        for (int i = 0; i < 3; i++)
+        {
+            int idx = RandomNumberGenerator.GetInt32(0, pool.Count);
+            selected[i] = pool[idx];
+            pool.RemoveAt(idx);
+        }
+        Array.Sort(selected);
+        return selected;
+    }
+
+    private async Task<string> GenerateJwtToken(ApplicationUser user, IList<string> roles)
     {
         var secretKey = _configuration["Jwt:Key"] ?? "FCCLDefaultSecretKeyForJwtAuthenticationDevOnly";
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
@@ -252,26 +386,11 @@ public class AuthController : ControllerBase
             new Claim(JwtRegisteredClaimNames.Sub, user.Id),
             new Claim(ClaimTypes.NameIdentifier, user.Id),
             new Claim(ClaimTypes.Name, user.UserName!),
+            new Claim("plantId", user.PlantId)
         };
 
-        if (Guid.TryParse(user.PlantId, out _))
-        {
-            claims.Add(new Claim("PlantId", user.PlantId));
-        }
-        else
-        {
-            var plantIds = await _db.Plants.Select(p => p.Id).ToListAsync();
-            foreach (var pid in plantIds)
-            {
-                claims.Add(new Claim("PlantId", pid.ToString()));
-            }
-        }
-
-        var roles = await _userManager.GetRolesAsync(user);
         foreach (var role in roles)
-        {
             claims.Add(new Claim(ClaimTypes.Role, role));
-        }
 
         var token = new JwtSecurityToken(
             issuer: _configuration["Jwt:Issuer"] ?? "FCCLInventory",
@@ -283,9 +402,9 @@ public class AuthController : ControllerBase
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
-
-    private sealed record ChallengeEntry(string Username, int[] Positions, DateTime ExpiresAtUtc);
 }
 
 public record ChallengeRequest(string Username);
-public record LoginRequest(string Username, string? Password, string? ChallengeToken, Dictionary<int, string>? SubmittedDigits);
+public record PartialLoginRequest(string ChallengeToken, string Username, Dictionary<int, string> SubmittedDigits);
+public record UpdateProfileRequest(string? Location, string? Designation, string? Department = null);
+public record ChangePinRequest(string CurrentPin, string NewPin);

@@ -13,7 +13,9 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
-  Trash2,
+  KeyRound,
+  Copy,
+  Radio,
 } from 'lucide-react';
 import {
   ManagedUserRecord,
@@ -22,7 +24,7 @@ import {
   createUserApi,
   updateUserApi,
   updateUserStatusApi,
-  deleteUserApi,
+  resetUserPinApi,
   fetchNotificationLogsApi,
 } from '../utils/apiService.ts';
 import { useDebouncedValue } from '../utils/useDebouncedValue.ts';
@@ -41,7 +43,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   currentRole,
   currentUsername,
 }) => {
-  const isSystemAdmin = currentRole === 'System Admin';
+  const isSystemAdmin = currentRole === 'System Admin' || currentRole === 'Admin';
 
   const [users, setUsers] = useState<ManagedUserRecord[]>([]);
   const [page, setPage] = useState(1);
@@ -56,6 +58,13 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   const debouncedSearch = useDebouncedValue(searchQuery, 200);
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [loggedInOnly, setLoggedInOnly] = useState(false);
+  const [generatedCreds, setGeneratedCreds] = useState<{
+    userId: string;
+    pin: string;
+    fullName: string;
+    role: string;
+  } | null>(null);
 
   // Notification Logs Drawer/Section
   const [showNotifications, setShowNotifications] = useState(false);
@@ -66,6 +75,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   const [editingUser, setEditingUser] = useState<ManagedUserRecord | null>(null);
   const [formUsername, setFormUsername] = useState('');
   const [formFullName, setFormFullName] = useState('');
+  const [formDesignation, setFormDesignation] = useState('');
   const [formRole, setFormRole] = useState('Employee');
   const [formDepartment, setFormDepartment] = useState('IT Infrastructure');
   const [formPlantId, setFormPlantId] = useState('plant-1');
@@ -81,7 +91,6 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     nextStatus: 'Active' | 'Inactive';
     unlock?: boolean;
   } | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ManagedUserRecord | null>(null);
 
   const loadUsers = useCallback(
     async (signal?: AbortSignal) => {
@@ -93,6 +102,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
             search: debouncedSearch || undefined,
             role: roleFilter,
             status: statusFilter,
+            loggedInOnly,
             page,
             pageSize,
           },
@@ -111,7 +121,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         if (!signal?.aborted) setIsLoading(false);
       }
     },
-    [debouncedSearch, roleFilter, statusFilter, page, pageSize]
+    [debouncedSearch, roleFilter, statusFilter, loggedInOnly, page, pageSize]
   );
 
   useEffect(() => {
@@ -122,7 +132,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, roleFilter, statusFilter]);
+  }, [debouncedSearch, roleFilter, statusFilter, loggedInOnly]);
 
   const loadNotifications = async () => {
     const list = await fetchNotificationLogsApi();
@@ -133,6 +143,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     setEditingUser(null);
     setFormUsername('');
     setFormFullName('');
+    setFormDesignation('');
     setFormRole('Employee');
     setFormDepartment('IT Infrastructure');
     setFormPlantId('plant-1');
@@ -146,6 +157,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     setEditingUser(u);
     setFormUsername(u.username);
     setFormFullName(u.fullName);
+    setFormDesignation(u.designation || '');
     setFormRole(u.role);
     setFormDepartment(u.department || 'IT Infrastructure');
     setFormPlantId(u.plantId || 'plant-1');
@@ -156,20 +168,16 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   };
 
   const validateForm = () => {
-    if (!editingUser && !formUsername.trim()) {
-      setFormError('Username / email is required.');
-      return false;
-    }
     if (!formFullName.trim()) {
-      setFormError('Full Name is required.');
+      setFormError('Employee Name is required.');
       return false;
     }
-    if (!editingUser && (!/^\d{6,}$/.test(formPin.trim()))) {
-      setFormError('Numeric PIN of at least 6 digits is required for new users.');
+    if (!editingUser && !formDesignation.trim()) {
+      setFormError('Designation is required.');
       return false;
     }
-    if (editingUser && formPin.trim() && !/^\d{6,}$/.test(formPin.trim())) {
-      setFormError('If resetting PIN, it must be at least 6 numeric digits.');
+    if (editingUser && formPin.trim() && !/^\d{6}$/.test(formPin.trim())) {
+      setFormError('If resetting PIN, it must be exactly 6 numeric digits.');
       return false;
     }
     setFormError(null);
@@ -192,6 +200,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       if (editingUser) {
         await updateUserApi(editingUser.id, {
           fullName: formFullName.trim(),
+          designation: formDesignation.trim(),
           role: formRole,
           department: formDepartment.trim(),
           plantId: formPlantId,
@@ -200,16 +209,24 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         });
         setBanner({ type: 'success', text: `User "${formUsername}" updated successfully.` });
       } else {
-        await createUserApi({
-          username: formUsername.trim(),
+        const created = await createUserApi({
           fullName: formFullName.trim(),
+          designation: formDesignation.trim(),
           role: formRole,
           department: formDepartment.trim(),
           plantId: formPlantId,
-          pin: formPin.trim(),
           status: formStatus,
         });
-        setBanner({ type: 'success', text: `User "${formUsername.trim()}" created successfully.` });
+        setGeneratedCreds({
+          userId: created.generatedUserId,
+          pin: created.initialPin,
+          fullName: formFullName.trim(),
+          role: formRole,
+        });
+        setBanner({
+          type: 'success',
+          text: `Account created! Assigned User ID: ${created.generatedUserId} | Initial PIN: ${created.initialPin}`,
+        });
       }
       setIsModalOpen(false);
       await loadUsers();
@@ -237,22 +254,6 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       setBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Failed to update user status.',
-      });
-    }
-  };
-
-  const executeDeleteUser = async () => {
-    const target = deleteTarget;
-    setDeleteTarget(null);
-    if (!target) return;
-    try {
-      await deleteUserApi(target.id);
-      setBanner({ type: 'success', text: `User "${target.username}" deleted.` });
-      await loadUsers();
-    } catch (err) {
-      setBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to delete user.',
       });
     }
   };
@@ -379,6 +380,46 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         </div>
       )}
 
+      {generatedCreds && (
+        <div className="p-4 rounded-xl border border-emerald-300 bg-emerald-50/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="space-y-1">
+            <div className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-emerald-700" />
+              <span>Assigned Credentials for {generatedCreds.fullName} ({generatedCreds.role})</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-xs text-emerald-800">
+              <span>
+                User ID: <strong className="font-mono text-sm text-emerald-950">{generatedCreds.userId}</strong>
+              </span>
+              <span>
+                Initial 6-Digit PIN: <strong className="font-mono text-sm text-emerald-950">{generatedCreds.pin}</strong>
+              </span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(
+                  `User ID: ${generatedCreds.userId}\nInitial PIN: ${generatedCreds.pin}`
+                );
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0c4228] text-white text-xs font-semibold cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy Credentials</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGeneratedCreds(null)}
+              className="px-2.5 py-1.5 rounded-lg border border-emerald-300 text-emerald-800 text-xs font-semibold cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Search & Filters */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
@@ -416,6 +457,19 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           <option value="Active">Active</option>
           <option value="Inactive">Inactive</option>
         </select>
+
+        <button
+          type="button"
+          onClick={() => setLoggedInOnly((v) => !v)}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition cursor-pointer ${
+            loggedInOnly
+              ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Radio className={`w-3.5 h-3.5 ${loggedInOnly ? 'text-emerald-600' : 'text-slate-400'}`} />
+          <span>Logged-in Users</span>
+        </button>
       </div>
 
       {/* Users Table */}
@@ -429,11 +483,11 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
-                <th className="py-3 px-4">Username</th>
-                <th className="py-3 px-4">Full Name</th>
+                <th className="py-3 px-4">User ID</th>
+                <th className="py-3 px-4">Employee Name</th>
+                <th className="py-3 px-4">Designation</th>
                 <th className="py-3 px-4">Role</th>
-                <th className="py-3 px-4">Department</th>
-                <th className="py-3 px-4">Plant</th>
+                <th className="py-3 px-4">Session</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -454,19 +508,32 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                 </tr>
               ) : (
                 users.map((u) => {
-                  const isLocked = !!u.lockedUntil;
+                  const isLocked = !!u.isLocked || !!u.lockedUntil;
                   const isSelf = u.username.toLowerCase() === currentUsername.toLowerCase();
                   return (
                     <tr key={u.id || u.username} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{u.username}</td>
                       <td className="py-3 px-4 font-medium text-slate-800">{u.fullName}</td>
+                      <td className="py-3 px-4 text-slate-600">{u.designation || u.department || '—'}</td>
                       <td className="py-3 px-4">
                         <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#0c4228] border border-emerald-200 text-[11px] font-semibold">
                           {u.role}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-slate-600">{u.department}</td>
-                      <td className="py-3 px-4 font-mono text-[11px] uppercase text-slate-600">{u.plantId}</td>
+                      <td className="py-3 px-4">
+                        {u.isLoggedIn ? (
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            Online
+                          </span>
+                        ) : u.lastLoginAt ? (
+                          <span className="text-[11px] text-slate-500">
+                            Last: {new Date(u.lastLoginAt).toLocaleString()}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Never</span>
+                        )}
+                      </td>
                       <td className="py-3 px-4">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
@@ -491,6 +558,35 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                             <span>Edit</span>
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await resetUserPinApi(u.id);
+                                setGeneratedCreds({
+                                  userId: res.generatedUserId,
+                                  pin: res.initialPin,
+                                  fullName: u.fullName,
+                                  role: u.role,
+                                });
+                                setBanner({
+                                  type: 'success',
+                                  text: `PIN reset for ${res.generatedUserId}. New 6-digit PIN: ${res.initialPin}`,
+                                });
+                                await loadUsers();
+                              } catch (err) {
+                                setBanner({
+                                  type: 'error',
+                                  text: err instanceof Error ? err.message : 'Failed to reset PIN.',
+                                });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>Reset PIN</span>
+                          </button>
+
                           {isLocked && (
                             <button
                               type="button"
@@ -505,30 +601,19 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                           )}
 
                           {!isSelf && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setStatusConfirmTarget({
-                                    user: u,
-                                    nextStatus: u.status === 'Inactive' ? 'Active' : 'Inactive',
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
-                              >
-                                <Power className="w-3 h-3" />
-                                <span>{u.status === 'Inactive' ? 'Activate' : 'Deactivate'}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(u)}
-                                aria-label={`Delete user ${u.username}`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                <span>Delete</span>
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStatusConfirmTarget({
+                                  user: u,
+                                  nextStatus: u.status === 'Inactive' ? 'Active' : 'Inactive',
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Power className="w-3 h-3" />
+                              <span>{u.status === 'Inactive' ? 'Activate' : 'Deactivate'}</span>
+                            </button>
                           )}
                         </div>
                       </td>
@@ -589,24 +674,18 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           </div>
         )}
 
+        {!editingUser && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs rounded-lg">
+            <strong>Auto-Generated Credentials:</strong> The system will automatically generate a unique{' '}
+            <strong>User ID</strong> (e.g. <span className="font-mono">FCCL-1001</span>) and an{' '}
+            <strong>Initial 6-Digit PIN</strong> once you create the account.
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
-              Username / Email <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="text"
-              value={formUsername}
-              disabled={!!editingUser}
-              onChange={(e) => setFormUsername(e.target.value)}
-              placeholder="user@fccl.com.pk"
-              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 disabled:bg-slate-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Full Name <span className="text-red-500">*</span>
+              Employee Name <span className="text-red-500">*</span>
             </label>
             <input
               type="text"
@@ -618,7 +697,22 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Role</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Designation <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={formDesignation}
+              onChange={(e) => setFormDesignation(e.target.value)}
+              placeholder="Network Engineer"
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Role <span className="text-red-500">*</span>
+            </label>
             <select
               value={formRole}
               onChange={(e) => setFormRole(e.target.value)}
@@ -669,19 +763,22 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-bold text-slate-700 mb-1">
-            {editingUser ? 'Reset Partial-Password PIN (Optional, min 6 digits)' : 'Partial-Password Numeric PIN (min 6 digits) *'}
-          </label>
-          <input
-            type="password"
-            inputMode="numeric"
-            value={formPin}
-            onChange={(e) => setFormPin(e.target.value)}
-            placeholder={editingUser ? 'Leave blank to keep existing PIN' : 'e.g. 123456'}
-            className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 font-mono"
-          />
-        </div>
+        {editingUser && (
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Reset Partial-Password PIN (Optional, exactly 6 digits)
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={formPin}
+              onChange={(e) => setFormPin(e.target.value)}
+              placeholder="Leave blank to keep existing PIN"
+              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 font-mono"
+            />
+          </div>
+        )}
       </FormModalWindow>
 
       {/* Modal Save / Cancel Confirmation */}
@@ -717,17 +814,6 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         variant="warning"
         onConfirm={executeStatusConfirm}
         onDismiss={() => setStatusConfirmTarget(null)}
-      />
-      {/* Delete User Confirmation */}
-      <ConfirmDialog
-        isOpen={deleteTarget !== null}
-        title="Confirm User Deletion"
-        message={`Permanently delete user "${deleteTarget?.username}"? This cannot be undone.`}
-        confirmLabel="Delete"
-        dismissLabel="Cancel"
-        variant="warning"
-        onConfirm={executeDeleteUser}
-        onDismiss={() => setDeleteTarget(null)}
       />
     </div>
   );

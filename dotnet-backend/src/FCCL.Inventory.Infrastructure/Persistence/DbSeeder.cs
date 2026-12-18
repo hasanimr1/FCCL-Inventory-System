@@ -9,13 +9,15 @@ public static class DbSeeder
 {
     public static async Task SeedAsync(ApplicationDbContext context, UserManager<ApplicationUser> userManager, RoleManager<IdentityRole> roleManager)
     {
-        await context.Database.MigrateAsync();
+        await context.Database.EnsureCreatedAsync();
+        await EnsureUserSchemaUpToDateAsync(context);
 
         // Seed Roles
-        foreach (var role in new[] { "System Admin", "Admin", "Employee", "Auditor", "Operator", "Procurement Officer", "User" })
+        string[] roles = ["System Admin", "Admin", "Employee", "Auditor", "Operator", "Procurement Officer", "User"];
+        foreach (var roleName in roles)
         {
-            if (!await roleManager.RoleExistsAsync(role))
-                await roleManager.CreateAsync(new IdentityRole(role));
+            if (!await roleManager.RoleExistsAsync(roleName))
+                await roleManager.CreateAsync(new IdentityRole(roleName));
         }
 
         // Seed Plants
@@ -26,62 +28,86 @@ public static class DbSeeder
             await context.SaveChangesAsync();
         }
 
-        var defaultPlant = await context.Plants.FirstAsync();
+        // Seed Default System Admin User (User ID: FCCL-0001, Initial PIN: 123456)
+        var existingAdmin = await userManager.FindByNameAsync("FCCL-0001")
+            ?? await userManager.FindByNameAsync("admin@fccl.com");
 
-        // Seed Admin User (standard password login)
-        if (await userManager.FindByNameAsync("admin@fccl.com") == null)
+        if (existingAdmin == null)
         {
+            var plant = await context.Plants.FirstAsync();
+            var (salt, hashesJson) = PinSecurityHelper.CreatePinHashes("123456");
             var admin = new ApplicationUser
             {
-                UserName = "admin@fccl.com",
-                Email = "admin@fccl.com",
+                UserName = "FCCL-0001",
+                Email = "admin@fccl.com.pk",
                 FullName = "System Administrator",
-                PlantId = defaultPlant.Id.ToString()
+                Designation = "Enterprise IT & Security Lead",
+                Department = "IT Infrastructure",
+                PlantId = plant.Id.ToString(),
+                PinSalt = salt,
+                PinDigitHashes = hashesJson,
+                IsActive = true
             };
-            var res = await userManager.CreateAsync(admin, "Password123!");
-            if (res.Succeeded)
-            {
-                await userManager.AddToRoleAsync(admin, "System Admin");
-            }
+            await userManager.CreateAsync(admin);
+            await userManager.AddToRoleAsync(admin, "System Admin");
+            await userManager.AddToRoleAsync(admin, "Admin");
         }
-
-        // Seed UI Demo Users (used by split-PIN login screen) with persisted partial-PIN hashes
-        var demoUsers = new (string Username, string FullName, string Role, string Department, string Pin, string Salt)[]
+        else
         {
-            ("admin@fccl.com.pk", "Brig (R) Tariq Mehmood", "System Admin", "Enterprise IT & Security", "841295", "salt_admin_01"),
-            ("imran.ashraf@fccl.com.pk", "Imran Ashraf", "Admin", "IT Infrastructure & Network", "628149", "salt_imran_02"),
-            ("tariq.m@fccl.com.pk", "Muhammad Tariq", "Employee", "Plant Operations & Kiln DCS", "491732", "salt_tariq_04"),
-            ("waqas.auditor@fccl.com.pk", "Waqas Ahmed", "Auditor", "Internal Quality & Compliance Audit", "358214", "salt_waqas_05"),
+            if (existingAdmin.UserName != "FCCL-0001" && await userManager.FindByNameAsync("FCCL-0001") == null)
+            {
+                await userManager.SetUserNameAsync(existingAdmin, "FCCL-0001");
+            }
+            if (string.IsNullOrEmpty(existingAdmin.PinDigitHashes))
+            {
+                var (salt, hashesJson) = PinSecurityHelper.CreatePinHashes("123456");
+                existingAdmin.PinSalt = salt;
+                existingAdmin.PinDigitHashes = hashesJson;
+            }
+            if (string.IsNullOrWhiteSpace(existingAdmin.Designation))
+                existingAdmin.Designation = "Enterprise IT & Security Lead";
+            await userManager.UpdateAsync(existingAdmin);
+            if (!await userManager.IsInRoleAsync(existingAdmin, "System Admin"))
+                await userManager.AddToRoleAsync(existingAdmin, "System Admin");
+        }
+    }
+
+    private static async Task EnsureUserSchemaUpToDateAsync(ApplicationDbContext context)
+    {
+        if (!context.Database.IsRelational())
+            return;
+
+        var columns = new (string Name, string Definition)[]
+        {
+            ("Designation", "VARCHAR(256) NOT NULL DEFAULT ''"),
+            ("PinSalt", "VARCHAR(128) NOT NULL DEFAULT ''"),
+            ("PinDigitHashes", "TEXT NOT NULL"),
+            ("IsLoggedIn", "TINYINT(1) NOT NULL DEFAULT 0"),
+            ("LastLoginAt", "DATETIME(6) NULL"),
+            ("LastActivityAt", "DATETIME(6) NULL")
         };
 
-        foreach (var demo in demoUsers)
+        var conn = context.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open)
+            await conn.OpenAsync();
+
+        foreach (var (name, definition) in columns)
         {
-            var (salt, hashesJson) = PinCredentialHelper.CreatePartialCredential(demo.Pin, demo.Salt);
-            var existing = await userManager.FindByNameAsync(demo.Username);
-            if (existing == null)
+            using var checkCmd = conn.CreateCommand();
+            checkCmd.CommandText = @"
+                SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'AspNetUsers' AND COLUMN_NAME = @colName";
+            var p = checkCmd.CreateParameter();
+            p.ParameterName = "@colName";
+            p.Value = name;
+            checkCmd.Parameters.Add(p);
+
+            var exists = Convert.ToInt32(await checkCmd.ExecuteScalarAsync()) > 0;
+            if (!exists)
             {
-                var u = new ApplicationUser
-                {
-                    UserName = demo.Username,
-                    Email = demo.Username,
-                    FullName = demo.FullName,
-                    Department = demo.Department,
-                    PlantId = defaultPlant.Id.ToString(),
-                    IsActive = true,
-                    PinSalt = salt,
-                    PinDigitHashesJson = hashesJson
-                };
-                var res = await userManager.CreateAsync(u, PinCredentialHelper.ToIdentityPassword(demo.Pin));
-                if (res.Succeeded)
-                {
-                    await userManager.AddToRoleAsync(u, demo.Role);
-                }
-            }
-            else if (string.IsNullOrWhiteSpace(existing.PinDigitHashesJson))
-            {
-                existing.PinSalt = salt;
-                existing.PinDigitHashesJson = hashesJson;
-                await userManager.UpdateAsync(existing);
+                using var alterCmd = conn.CreateCommand();
+                alterCmd.CommandText = $"ALTER TABLE `AspNetUsers` ADD COLUMN `{name}` {definition};";
+                await alterCmd.ExecuteNonQueryAsync();
             }
         }
     }

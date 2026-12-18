@@ -146,6 +146,7 @@ export function authorizeAction(
  * Checks whether a role can navigate to a tab.
  */
 export function canAccessTab(role: UserRole, tabId: string): boolean {
+  if (tabId === 'profile') return true;
   const config = ROLE_DEFINITIONS[role];
   if (!config) return false;
   return config.allowedTabs.includes(tabId);

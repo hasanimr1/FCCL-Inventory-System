@@ -1,406 +1,435 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { UserAccount, UserRole } from '../types/inventory.ts';
+import { INITIAL_USERS, generatePositionChallenge } from '../utils/authService.ts';
 import {
-  INITIAL_USERS,
-  generatePositionChallenge,
-  verifyPartialPassword,
-  VerificationResult,
-} from '../utils/authService.ts';
-import {
+  lookupUserApi,
   requestChallengeApi,
   verifyLoginApi,
-  fetchLoginUsersApi,
+  UserLookupResult,
 } from '../utils/apiService.ts';
 import fcclLogo from '../Assets/FCCL logo.png';
-import {
-  Shield,
-  KeyRound,
-  AlertTriangle,
-  CheckCircle2,
-  Lock,
-  ArrowRight,
-  RefreshCw,
-  UserCheck,
-  Building2,
-  Info,
-} from 'lucide-react';
+import './LoginScreen.css';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: UserAccount) => void;
 }
 
+const CHALLENGE_TOTAL_SECONDS = 300; // 5:00 countdown
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+  return name.trim().slice(0, 2).toUpperCase() || 'FC';
+}
+
+function formatTime(sec: number): string {
+  const s = Math.max(0, sec);
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+}
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
-  const [usersState, setUsersState] = useState<UserAccount[]>(INITIAL_USERS);
-  const [selectedUsername, setSelectedUsername] = useState<string>(INITIAL_USERS[0].username);
+  const [userIdInput, setUserIdInput] = useState<string>('FCCL-0001');
+  const [lookupInfo, setLookupInfo] = useState<UserLookupResult | null>(null);
   const [challengePositions, setChallengePositions] = useState<number[]>([2, 4, 6]);
   const [challengeToken, setChallengeToken] = useState<string>('');
   const [digitInputs, setDigitInputs] = useState<Record<number, string>>({});
-  const [errorMessage, setErrorMessage] = useState<string>('');
-  const [successMessage, setSuccessMessage] = useState<string>('');
+  const [showDigits, setShowDigits] = useState<boolean>(false);
+  const [shuffles, setShuffles] = useState<number>(0);
+  const [secondsLeft, setSecondsLeft] = useState<number>(CHALLENGE_TOTAL_SECONDS);
+  const [expired, setExpired] = useState<boolean>(false);
   const [isLocked, setIsLocked] = useState<boolean>(false);
-  const [lockCountdown, setLockCountdown] = useState<number>(0);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [shake, setShake] = useState<boolean>(false);
+  const [banner, setBanner] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
+  const [userIdError, setUserIdError] = useState<string>('');
 
-  const currentUser = usersState.find((u) => u.username === selectedUsername) || usersState[0];
+  const inputRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
+  // Lookup user identity chip when User ID changes
   useEffect(() => {
-    let active = true;
-    fetchLoginUsersApi().then((apiUsers) => {
-      if (!active || !apiUsers || apiUsers.length === 0) return;
-      setUsersState(apiUsers);
-      setSelectedUsername((prev) =>
-        apiUsers.some((u) => u.username === prev) ? prev : apiUsers[0].username
-      );
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Generate fresh challenge when username changes
-  const refreshChallenge = async () => {
-    try {
-      const chal = await requestChallengeApi(selectedUsername);
-      setChallengeToken(chal.challengeToken);
-      setChallengePositions(chal.positions);
-    } catch {
-      const newPositions = generatePositionChallenge(3, 6);
-      setChallengePositions(newPositions);
-    }
-    setDigitInputs({});
-    setErrorMessage('');
-    setSuccessMessage('');
-  };
-
-  useEffect(() => {
-    refreshChallenge();
-  }, [selectedUsername]);
-
-  // Lockout countdown timer
-  useEffect(() => {
-    if (!currentUser.lockedUntil) {
-      setIsLocked(false);
-      setLockCountdown(0);
+    const trimmed = userIdInput.trim();
+    if (!trimmed) {
+      setLookupInfo(null);
       return;
     }
 
-    const checkLock = () => {
-      const lockUntilMs = new Date(currentUser.lockedUntil!).getTime();
-      const diff = Math.ceil((lockUntilMs - Date.now()) / 1000);
-      if (diff > 0) {
-        setIsLocked(true);
-        setLockCountdown(diff);
+    const timer = setTimeout(async () => {
+      const res = await lookupUserApi(trimmed);
+      if (res.found) {
+        setLookupInfo(res);
+        setIsLocked(!!res.isLocked);
+        if (res.isLocked) {
+          setBanner({
+            type: 'error',
+            text: 'This account is locked for 15 minutes. A System Admin can unlock it sooner.',
+          });
+        }
       } else {
-        setIsLocked(false);
-        setLockCountdown(0);
-        currentUser.lockedUntil = undefined;
-        currentUser.failedAttempts = 0;
+        // Offline fallback check against INITIAL_USERS
+        const localMatch = INITIAL_USERS.find(
+          (u) => u.username.toLowerCase() === trimmed.toLowerCase()
+        );
+        if (localMatch) {
+          setLookupInfo({
+            found: true,
+            userId: localMatch.username,
+            fullName: localMatch.fullName,
+            designation: localMatch.department,
+            department: localMatch.department,
+            role: localMatch.role,
+            isActive: true,
+            isLocked: false,
+          });
+        } else {
+          setLookupInfo(null);
+        }
       }
-    };
+    }, 220);
 
-    checkLock();
-    const interval = setInterval(checkLock, 1000);
+    return () => clearTimeout(timer);
+  }, [userIdInput]);
+
+  // Request a 3-digit challenge from the backend
+  const loadChallenge = async (targetUserId: string) => {
+    const trimmed = targetUserId.trim();
+    if (!trimmed) return;
+
+    setExpired(false);
+    setDigitInputs({});
+    setSecondsLeft(CHALLENGE_TOTAL_SECONDS);
+
+    const chal = await requestChallengeApi(trimmed);
+    if (chal.error) {
+      setChallengeToken('');
+      setChallengePositions(chal.positions || [1, 3, 5]);
+      if (chal.locked) {
+        setIsLocked(true);
+      }
+      setBanner({ type: 'error', text: chal.error });
+    } else {
+      setIsLocked(false);
+      setChallengeToken(chal.challengeToken);
+      setChallengePositions(chal.positions);
+      setBanner(null);
+    }
+  };
+
+  useEffect(() => {
+    if (userIdInput.trim().length >= 3) {
+      const t = setTimeout(() => {
+        loadChallenge(userIdInput);
+      }, 280);
+      return () => clearTimeout(t);
+    }
+  }, [userIdInput]);
+
+  // 5:00 countdown timer
+  useEffect(() => {
+    if (expired || isLocked) return;
+    const interval = setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          setExpired(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
     return () => clearInterval(interval);
-  }, [currentUser.lockedUntil]);
+  }, [expired, isLocked, challengeToken]);
 
-  const handleDigitChange = (pos: number, value: string) => {
-    // Only accept single numeric digit
-    const cleaned = value.replace(/\D/g, '').slice(-1);
+  const handleDigitChange = (pos: number, raw: string) => {
+    const cleaned = raw.replace(/\D/g, '').slice(-1);
     setDigitInputs((prev) => ({ ...prev, [pos]: cleaned }));
-
-    // Auto focus next input
     if (cleaned) {
-      const currentIdx = challengePositions.indexOf(pos);
-      if (currentIdx !== -1 && currentIdx < challengePositions.length - 1) {
-        const nextPos = challengePositions[currentIdx + 1];
-        const nextInput = document.getElementById(`digit-input-${nextPos}`);
-        if (nextInput) nextInput.focus();
+      const idx = challengePositions.indexOf(pos);
+      if (idx !== -1 && idx < challengePositions.length - 1) {
+        const nextPos = challengePositions[idx + 1];
+        inputRefs.current[nextPos]?.focus();
       }
     }
   };
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
+  const handleDigitKeyDown = (pos: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    const idx = challengePositions.indexOf(pos);
+    if (e.key === 'Backspace' && !digitInputs[pos] && idx > 0) {
+      const prevPos = challengePositions[idx - 1];
+      setDigitInputs((prev) => ({ ...prev, [prevPos]: '' }));
+      inputRefs.current[prevPos]?.focus();
+    } else if (e.key === 'ArrowLeft' && idx > 0) {
+      inputRefs.current[challengePositions[idx - 1]]?.focus();
+    } else if (e.key === 'ArrowRight' && idx < challengePositions.length - 1) {
+      inputRefs.current[challengePositions[idx + 1]]?.focus();
+    }
+  };
+
+  const handleDigitPaste = (startPos: number, e: React.ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData('text').replace(/\D/g, '');
+    if (!text) return;
     e.preventDefault();
-    setErrorMessage('');
-    setSuccessMessage('');
+    const startIdx = challengePositions.indexOf(startPos);
+    const updated = { ...digitInputs };
+    for (let k = 0; k < text.length && startIdx + k < challengePositions.length; k++) {
+      updated[challengePositions[startIdx + k]] = text[k];
+    }
+    setDigitInputs(updated);
+  };
+
+  const handleShuffle = async () => {
+    if (shuffles >= 3 || isLocked) return;
+    setShuffles((s) => s + 1);
+    await loadChallenge(userIdInput);
+    const firstPos = challengePositions[0];
+    if (firstPos) inputRefs.current[firstPos]?.focus();
+  };
+
+  const triggerShake = () => {
+    setShake(false);
+    setTimeout(() => setShake(true), 10);
+  };
+
+  const allDigitsFilled = challengePositions.every((p) => /^\d$/.test(digitInputs[p] || ''));
+  const canSubmit =
+    !isLocked &&
+    !expired &&
+    !isSubmitting &&
+    userIdInput.trim().length >= 3 &&
+    allDigitsFilled;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+
+    setIsSubmitting(true);
+    setBanner(null);
+
+    const fallbackUser: UserAccount =
+      INITIAL_USERS.find((u) => u.username.toLowerCase() === userIdInput.trim().toLowerCase()) || {
+        id: 'pending',
+        username: userIdInput.trim(),
+        fullName: lookupInfo?.fullName || userIdInput.trim(),
+        designation: lookupInfo?.designation,
+        role: (lookupInfo?.role as UserRole) || 'Employee',
+        plantId: 'plant-1',
+        department: lookupInfo?.department || 'IT Infrastructure',
+        salt: '',
+        digitHashes: [],
+        failedAttempts: 0,
+      };
 
     const result = await verifyLoginApi(
-      currentUser,
+      fallbackUser,
       challengeToken,
       challengePositions,
       digitInputs
     );
 
-    // Persist updated user state (failed attempts / lockout)
-    setUsersState((prev) =>
-      prev.map((u) => (u.id === currentUser.id ? { ...currentUser } : u))
-    );
+    setIsSubmitting(false);
 
     if (result.success) {
-      setSuccessMessage('Authentication verified via .NET Backend! Loading role permissions...');
+      setBanner({ type: 'ok', text: 'Signed in! Loading your workspace...' });
       setTimeout(() => {
-        onLoginSuccess(result.user || currentUser);
-      }, 600);
+        onLoginSuccess(result.user || fallbackUser);
+      }, 400);
+      return;
+    }
+
+    triggerShake();
+    if (result.locked) {
+      setIsLocked(true);
+      setDigitInputs({});
+      setBanner({ type: 'error', text: result.message });
+    } else if (result.expired) {
+      setExpired(true);
+      setBanner({ type: 'error', text: result.message });
     } else {
-      setErrorMessage(result.message);
-      if (result.locked) {
-        setIsLocked(true);
-        setLockCountdown(result.remainingSeconds || 900);
-      } else {
-        // Regenerate positions for security on failed attempt
-        refreshChallenge();
-      }
+      setBanner({ type: 'error', text: result.message });
+      await loadChallenge(userIdInput);
+      const firstPos = challengePositions[0];
+      if (firstPos) inputRefs.current[firstPos]?.focus();
     }
   };
 
-  const handleQuickSelectUser = (user: UserAccount) => {
-    setSelectedUsername(user.username);
-  };
-
-  const handleResetLockout = () => {
-    currentUser.lockedUntil = undefined;
-    currentUser.failedAttempts = 0;
-    setIsLocked(false);
-    setLockCountdown(0);
-    setErrorMessage('');
-    setUsersState([...usersState]);
-  };
-
-  // Helper for digit position ordinal
-  const getOrdinal = (n: number) => {
-    const s = ['th', 'st', 'nd', 'rd'];
-    const v = n % 100;
-    return n + (s[(v - 20) % 10] || s[v] || s[0]);
-  };
+  const posText =
+    challengePositions.length === 3
+      ? `${challengePositions[0]}, ${challengePositions[1]} and ${challengePositions[2]}`
+      : challengePositions.join(', ');
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#04281b] via-[#063d2a] to-[#0d1f18] text-slate-100 flex flex-col justify-center items-center px-4 py-8">
-      {/* Header Branding */}
-      <div className="max-w-md w-full text-center mb-6">
-        <div className="inline-flex items-center justify-center p-3 bg-white/10 backdrop-blur-md rounded-2xl border border-white/15 shadow-xl mb-4">
-          <img src={fcclLogo} alt="FCCL Logo" className="h-14 w-auto object-contain" />
-        </div>
-        <h1 className="text-2xl font-bold tracking-tight text-white">
-          FCCL IT Infrastructure Platform
-        </h1>
-        <p className="text-xs text-[#a7e3bd] mt-1 font-medium">
-          Fauji Cement Company Limited · Secure Partial-Password Access Gateway
-        </p>
-      </div>
+    <div className="fccl-login-root">
+      <div className="fccl-login-orb a" aria-hidden="true" />
+      <div className="fccl-login-orb b" aria-hidden="true" />
 
-      {/* Main Login Card */}
-      <div className="max-w-md w-full bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-        {/* Card Header */}
-        <div className="bg-[#063d2a] px-6 py-4 border-b border-[#0b6340] flex items-center justify-between text-white">
-          <div className="flex items-center gap-2.5">
-            <KeyRound className="w-5 h-5 text-emerald-400" />
-            <div>
-              <h2 className="text-sm font-bold tracking-wide">Split-Password Authentication</h2>
-              <p className="text-[11px] text-slate-300">Entropy-Protected Credential Entry</p>
-            </div>
+      <div className="fccl-login-stage">
+        <header className="fccl-login-head">
+          <div className="fccl-login-mark fccl-login-glass">
+            <img src={fcclLogo} alt="Fauji Cement Company Limited" />
           </div>
-          <span className="text-[10px] uppercase font-mono font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/60">
-            6-Digit PIN
-          </span>
-        </div>
+          <h1>FCCL IT Infrastructure Platform</h1>
+          <p className="fccl-login-sub">Fauji Cement Company Limited</p>
+        </header>
 
-        {/* Lockout Warning Banner */}
-        {isLocked && (
-          <div className="bg-red-50 border-b border-red-200 px-6 py-3 flex items-start gap-3 text-red-800 text-xs">
-            <Lock className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <strong className="font-bold">Security Lockout Active</strong>
-              <p className="mt-0.5 text-red-700">
-                Repeated invalid attempts detected. Access is restricted for{' '}
-                <span className="font-mono font-bold text-red-900">{lockCountdown}s</span>.
-              </p>
-              <button
-                type="button"
-                onClick={handleResetLockout}
-                className="mt-1.5 text-[11px] font-semibold text-red-800 underline hover:text-red-950 cursor-pointer"
+        <main className="fccl-login-card fccl-login-glass">
+          <form onSubmit={handleSubmit} noValidate>
+            {banner && (
+              <div
+                className={`fccl-login-banner ${banner.type === 'ok' ? 'ok' : ''}`}
+                role="alert"
               >
-                Reset Lockout (Admin Test Override)
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Form Body */}
-        <form onSubmit={handleLoginSubmit} className="p-6 space-y-5">
-          {/* Account Selection */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Select User Account &amp; Role
-            </label>
-            <select
-              value={selectedUsername}
-              onChange={(e) => setSelectedUsername(e.target.value)}
-              disabled={isLocked}
-              className="w-full text-xs font-medium border border-slate-300 rounded-lg px-3 py-2.5 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0b6340] cursor-pointer"
-            >
-              {usersState.map((u) => (
-                <option key={u.id} value={u.username}>
-                  {u.fullName} — {u.role} ({u.username})
-                </option>
-              ))}
-            </select>
-
-            <div className="mt-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200 text-[11px] text-slate-600 flex items-center justify-between">
-              <div>
-                <span className="font-semibold text-slate-800">{currentUser.fullName}</span>
-                <span className="text-slate-400 mx-1.5">·</span>
-                <span className="text-slate-500">{currentUser.department}</span>
+                {banner.text}
+                {expired && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="fccl-login-link"
+                      onClick={() => loadChallenge(userIdInput)}
+                    >
+                      Get new digits
+                    </button>
+                  </>
+                )}
               </div>
-              <span className="font-bold text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                {currentUser.role}
-              </span>
-            </div>
-          </div>
+            )}
 
-          {/* Partial Password Prompt */}
-          <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-                <Shield className="w-4 h-4 text-emerald-700" />
-                Partial Password Challenge
-              </span>
+            <label className="fccl-login-lbl" htmlFor="fccl-user-id">
+              User ID
+            </label>
+            <input
+              id="fccl-user-id"
+              className="fccl-login-input"
+              type="text"
+              autoComplete="username"
+              placeholder="e.g. FCCL-0001"
+              value={userIdInput}
+              onChange={(e) => {
+                setUserIdInput(e.target.value);
+                setUserIdError('');
+                setShuffles(0);
+              }}
+              onBlur={() => {
+                if (!userIdInput.trim()) {
+                  setUserIdError('Enter your assigned User ID (e.g. FCCL-0001).');
+                }
+              }}
+              aria-invalid={!!userIdError}
+            />
+            {userIdError && <p className="fccl-login-err">{userIdError}</p>}
+
+            {lookupInfo?.found && (
+              <div className="fccl-login-chip">
+                <div className="fccl-login-av">
+                  {getInitials(lookupInfo.fullName || lookupInfo.userId || 'FC')}
+                </div>
+                <div className="fccl-login-who">
+                  <b>{lookupInfo.fullName}</b>
+                  <span>{lookupInfo.designation || lookupInfo.department || 'FCCL Employee'}</span>
+                </div>
+                {lookupInfo.role && <span className="fccl-login-pill">{lookupInfo.role}</span>}
+              </div>
+            )}
+
+            <div className="fccl-login-sep" />
+
+            <div className="fccl-login-row">
+              <div>
+                <h2 id="fccl-pin-heading">Enter digits {posText} of your PIN</h2>
+                <p className="fccl-login-tiny">Your full 6-digit PIN is never sent.</p>
+              </div>
               <button
                 type="button"
-                onClick={refreshChallenge}
-                disabled={isLocked}
-                className="text-[11px] text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 cursor-pointer"
-                title="Shuffle challenged digit positions"
+                className="fccl-login-ghost"
+                disabled={shuffles >= 3 || isLocked}
+                onClick={handleShuffle}
+                aria-label="Request different digits"
               >
-                <RefreshCw className="w-3 h-3" />
-                Shuffle Digits
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 0 1-15.5 6.2M3 12A9 9 0 0 1 18.5 5.8" />
+                  <path d="M18.5 2v4h-4M5.5 22v-4h4" />
+                </svg>
+                {shuffles >= 3 ? 'No more shuffles' : 'Shuffle'}
               </button>
             </div>
 
-            <p className="text-xs text-emerald-800 leading-relaxed">
-              For security, enter only digits{' '}
-              <strong className="font-mono bg-emerald-200/80 px-1 py-0.5 rounded text-emerald-950 font-bold">
-                {challengePositions.map((p) => getOrdinal(p)).join(', ')}
-              </strong>{' '}
-              of your 6-digit password. Full credentials are never transmitted.
-            </p>
-
-            {/* Digit Inputs Row */}
-            <div className="flex justify-center items-center gap-3 pt-1">
-              {challengePositions.map((pos) => {
-                const val = digitInputs[pos] || '';
+            <fieldset
+              className={`fccl-login-rail ${shake ? 'fccl-login-shake' : ''}`}
+              aria-labelledby="fccl-pin-heading"
+            >
+              {[1, 2, 3, 4, 5, 6].map((pos) => {
+                const isActive = challengePositions.includes(pos);
                 return (
-                  <div key={pos} className="flex flex-col items-center gap-1">
-                    <span className="text-[10px] font-mono font-semibold text-slate-600">
-                      Digit #{pos}
-                    </span>
-                    <input
-                      id={`digit-input-${pos}`}
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={1}
-                      disabled={isLocked}
-                      value={val}
-                      onChange={(e) => handleDigitChange(pos, e.target.value)}
-                      placeholder="•"
-                      className="w-12 h-14 text-center text-xl font-bold font-mono border-2 border-slate-300 focus:border-[#0b6340] rounded-xl bg-white shadow-sm focus:outline-none focus:ring-2 focus:ring-[#0b6340]/20 transition-all text-slate-900"
-                      required
-                    />
+                  <div key={pos} className={`fccl-login-slot ${isActive ? 'on' : ''}`}>
+                    {isActive ? (
+                      <input
+                        ref={(el) => {
+                          inputRefs.current[pos] = el;
+                        }}
+                        type={showDigits ? 'text' : 'password'}
+                        inputMode="numeric"
+                        maxLength={1}
+                        autoComplete="off"
+                        aria-label={`Digit ${pos} of your PIN`}
+                        disabled={isLocked || expired}
+                        value={digitInputs[pos] || ''}
+                        onChange={(e) => handleDigitChange(pos, e.target.value)}
+                        onKeyDown={(e) => handleDigitKeyDown(pos, e)}
+                        onPaste={(e) => handleDigitPaste(pos, e)}
+                      />
+                    ) : (
+                      <div className="off" aria-hidden="true">
+                        ·
+                      </div>
+                    )}
+                    <small aria-hidden="true">{pos}</small>
                   </div>
                 );
               })}
+            </fieldset>
+
+            <div className="fccl-login-timer">
+              <div className="fccl-login-bar" aria-hidden="true">
+                <i style={{ transform: `scaleX(${Math.max(0, secondsLeft) / CHALLENGE_TOTAL_SECONDS})` }} />
+              </div>
+              <span>Expires in</span>
+              <span className={`fccl-login-t ${secondsLeft <= 30 ? 'low' : ''}`}>
+                {formatTime(secondsLeft)}
+              </span>
+              <button
+                type="button"
+                className="fccl-login-link"
+                aria-pressed={showDigits}
+                onClick={() => setShowDigits((v) => !v)}
+              >
+                {showDigits ? 'Hide' : 'Show'}
+              </button>
             </div>
-          </div>
 
-          {/* Feedback Messages */}
-          {errorMessage && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
-
-          {successMessage && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{successMessage}</span>
-            </div>
-          )}
-
-          {/* Submit Button */}
-          <button
-            type="submit"
-            disabled={isLocked}
-            className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer ${isLocked
-                ? 'bg-slate-400 cursor-not-allowed'
-                : 'bg-[#063d2a] hover:bg-[#0b6340] active:scale-[0.99]'
-              }`}
-          >
-            <span>Verify Digits &amp; Sign In</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
-
-        {/* Demo Fast-Switch Profiles Helper */}
-        <div className="bg-slate-50 border-t border-slate-200 p-4">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2">
-            <Info className="w-3.5 h-3.5 text-slate-500" />
-            <span>Evaluation Demo Credentials (Pre-set 6-Digit PINs)</span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
-            <button
-              type="button"
-              onClick={() => handleQuickSelectUser(usersState[0])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[0]?.username
-                  ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-            >
-              <div className="font-bold text-slate-800">Admin</div>
-              <div className="text-slate-500 font-mono text-[10px]">PIN: 841295</div>
+            <button className="fccl-login-btn" type="submit" disabled={!canSubmit}>
+              {isSubmitting ? 'Verifying...' : 'Verify and sign in'}
             </button>
 
-            <button
-              type="button"
-              onClick={() => handleQuickSelectUser(usersState[1])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[1]?.username
-                  ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-            >
-              <div className="font-bold text-slate-800">Plant Admin</div>
-              <div className="text-slate-500 font-mono text-[10px]">PIN: 628149</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleQuickSelectUser(usersState[2])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[2]?.username
-                  ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-            >
-              <div className="font-bold text-slate-800">Employee</div>
-              <div className="text-slate-500 font-mono text-[10px]">PIN: 491732</div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleQuickSelectUser(usersState[3])}
-              className={`p-2 rounded-lg border text-left cursor-pointer transition ${selectedUsername === usersState[3]?.username
-                  ? 'border-[#0b6340] bg-emerald-50 ring-1 ring-[#0b6340]'
-                  : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-            >
-              <div className="font-bold text-slate-800">Auditor</div>
-              <div className="text-slate-500 font-mono text-[10px]">PIN: 358214</div>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Footer Info */}
-      <div className="text-center text-xs text-slate-400 mt-6 max-w-sm">
-        Protected by ISO 27001 Partial Credential Hashing · Rate-Limited at 5 Attempts · Multi-Plant RLS Active
+            <p className="fccl-login-foot">
+              Three failed attempts lock the account for 15 minutes.
+              <br />
+              Accounts are created and assigned by System Admin only.
+            </p>
+          </form>
+        </main>
       </div>
     </div>
   );

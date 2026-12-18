@@ -17,6 +17,7 @@ import {
   Lock,
   Users,
   Boxes as BoxesIcon,
+  UserCog,
 } from 'lucide-react';
 import { PlantId, UserRole } from '../types/inventory.ts';
 import { canAccessTab } from '../utils/rbac.ts';
@@ -135,6 +136,12 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
       name: 'User Management',
       subtitle: 'Accounts, roles, PIN resets & notifications',
       icon: Shield,
+    },
+    {
+      id: 'profile',
+      name: 'My Profile & PIN',
+      subtitle: 'Update location, designation & 6-digit PIN',
+      icon: UserCog,
     },
   ];
 

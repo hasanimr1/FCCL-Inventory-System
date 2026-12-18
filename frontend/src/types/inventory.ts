@@ -238,8 +238,9 @@ export type UserRole = 'System Admin' | 'Admin' | 'Employee' | 'Auditor';
 
 export interface UserAccount {
   id: string;
-  username: string; // Email or Employee ID
+  username: string; // User ID (e.g., FCCL-0001)
   fullName: string;
+  designation?: string;
   role: UserRole;
   plantId: PlantId | 'all';
   department: string;

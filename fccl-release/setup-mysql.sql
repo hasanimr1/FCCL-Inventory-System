@@ -1,0 +1,4 @@
+CREATE DATABASE IF NOT EXISTS fccldb;
+CREATE USER IF NOT EXISTS 'fccl'@'localhost' IDENTIFIED BY 'ChangeMe_Pass123!';
+GRANT ALL PRIVILEGES ON fccldb.* TO 'fccl'@'localhost';
+FLUSH PRIVILEGES;

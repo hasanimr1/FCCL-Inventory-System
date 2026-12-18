@@ -909,26 +909,121 @@ export async function createCategoryApi(category: ItemCategory): Promise<ItemCat
   return await res.json();
 }
 
+export interface UserLookupResult {
+  found: boolean;
+  userId?: string;
+  fullName?: string;
+  designation?: string;
+  department?: string;
+  role?: string;
+  isActive?: boolean;
+  isLocked?: boolean;
+  lockedUntil?: string | null;
+}
+
+export async function lookupUserApi(userId: string): Promise<UserLookupResult> {
+  try {
+    const res = await fetch(`${API_BASE}/auth/lookup?userId=${encodeURIComponent(userId.trim())}`);
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch {
+    // Offline fallback handled by caller
+  }
+  return { found: false };
+}
+
+export async function logoutApi(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+  } catch {
+    // Ignore network errors on logout
+  } finally {
+    localStorage.removeItem('fccl_jwt_token');
+  }
+}
+
+export async function heartbeatApi(): Promise<void> {
+  try {
+    const token = localStorage.getItem('fccl_jwt_token');
+    if (!token) return;
+    await fetch(`${API_BASE}/auth/heartbeat`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+  } catch {
+    // Ignore transient errors
+  }
+}
+
+export async function updateMyProfileApi(payload: {
+  location: string;
+  designation: string;
+  department?: string;
+}): Promise<{
+  id: string;
+  username: string;
+  fullName: string;
+  designation: string;
+  department: string;
+  plantId: string;
+  role: string;
+}> {
+  const res = await fetch(`${API_BASE}/auth/profile`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update profile.');
+  return data.user;
+}
+
+export async function changeMyPinApi(payload: {
+  currentPin: string;
+  newPin: string;
+}): Promise<{ success: boolean; message: string }> {
+  const res = await fetch(`${API_BASE}/auth/change-pin`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to update PIN.');
+  return data;
+}
+
 /**
  * Request partial password challenge via .NET Backend API
  */
 export async function requestChallengeApi(
   username: string
-): Promise<{ challengeToken: string; positions: number[] }> {
+): Promise<{ challengeToken: string; positions: number[]; expiresAt?: string; locked?: boolean; remainingSeconds?: number; error?: string }> {
   try {
     const res = await fetch(`${API_BASE}/auth/challenge`, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify({ username }),
     });
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const data = await res.json();
       return {
         challengeToken: data.challengeToken,
         positions: data.positions,
+        expiresAt: data.expiresAt,
       };
     }
-  } catch {
+    return {
+      challengeToken: '',
+      positions: [1, 3, 5],
+      locked: data.locked || res.status === 423,
+      remainingSeconds: data.remainingSeconds,
+      error: data.message || data.error || `Challenge failed (${res.status})`,
+    };
+  } catch (err) {
     console.info('[apiService] Auth challenge API offline, using local challenge generator.');
   }
   return {
@@ -945,9 +1040,9 @@ export async function verifyLoginApi(
   challengeToken: string,
   positions: number[],
   submittedDigits: Record<number, string>
-): Promise<VerificationResult & { token?: string }> {
+): Promise<VerificationResult & { token?: string; expired?: boolean }> {
   try {
-    if (!challengeToken.startsWith('local_')) {
+    if (challengeToken && !challengeToken.startsWith('local_')) {
       const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
         headers: getAuthHeaders(),
@@ -962,17 +1057,32 @@ export async function verifyLoginApi(
         if (data.token) {
           localStorage.setItem('fccl_jwt_token', data.token);
         }
+        const backendUser: UserAccount = data.user
+          ? {
+              ...currentUser,
+              id: data.user.id || currentUser.id,
+              username: data.user.username || currentUser.username,
+              fullName: data.user.fullName || currentUser.fullName,
+              designation: data.user.designation || currentUser.designation,
+              role: (data.user.role as UserAccount['role']) || currentUser.role,
+              department: data.user.department || currentUser.department,
+              plantId: data.user.plantId || currentUser.plantId,
+              failedAttempts: 0,
+              lockedUntil: undefined,
+            }
+          : currentUser;
         return {
           success: true,
           locked: false,
-          user: currentUser,
+          user: backendUser,
           message: 'Authenticated successfully via .NET 9 Backend',
           token: data.token,
         };
       } else if (!res.ok) {
         return {
           success: false,
-          locked: data.locked || false,
+          locked: data.locked || res.status === 423,
+          expired: data.expired || false,
           remainingSeconds: data.remainingSeconds,
           attemptsRemaining: data.remainingAttempts ?? data.attemptsRemaining,
           message: data.message || data.error || 'Authentication failed',
@@ -1314,23 +1424,35 @@ export interface ManagedUserRecord {
   id: string;
   username: string;
   fullName: string;
+  designation?: string;
   role: string;
   department: string;
   plantId: string;
   status: 'Active' | 'Inactive';
   failedAttempts?: number;
+  isLocked?: boolean;
   lockedUntil?: string | null;
+  isLoggedIn?: boolean;
+  lastLoginAt?: string | null;
+  lastActivityAt?: string | null;
   createdAt?: string;
 }
 
+export interface CreateUserResponse {
+  user: ManagedUserRecord;
+  generatedUserId: string;
+  initialPin: string;
+}
+
 export async function fetchUsersApi(
-  params?: { search?: string; role?: string; status?: string; page?: number; pageSize?: number },
+  params?: { search?: string; role?: string; status?: string; loggedInOnly?: boolean; page?: number; pageSize?: number },
   signal?: AbortSignal
 ): Promise<PaginatedResponse<ManagedUserRecord>> {
   const qs = new URLSearchParams();
   if (params?.search) qs.set('search', params.search);
   if (params?.role && params.role !== 'all') qs.set('role', params.role);
   if (params?.status && params.status !== 'all') qs.set('status', params.status);
+  if (params?.loggedInOnly) qs.set('loggedInOnly', 'true');
   qs.set('page', String(params?.page ?? 1));
   qs.set('pageSize', String(params?.pageSize ?? 25));
 
@@ -1344,15 +1466,26 @@ export async function fetchUsersApi(
   return await res.json();
 }
 
+export async function fetchLoggedInUsersApi(): Promise<{ items: ManagedUserRecord[]; count: number }> {
+  const res = await fetch(`${API_BASE}/users/logged-in`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch logged-in users (${res.status})`);
+  }
+  return await res.json();
+}
+
 export async function createUserApi(payload: {
-  username: string;
   fullName: string;
+  designation: string;
   role: string;
-  department: string;
-  plantId: string;
-  pin: string;
+  username?: string;
+  department?: string;
+  plantId?: string;
+  pin?: string;
   status?: 'Active' | 'Inactive';
-}): Promise<ManagedUserRecord> {
+}): Promise<CreateUserResponse> {
   const res = await fetch(`${API_BASE}/users`, {
     method: 'POST',
     headers: getAuthHeaders(),
@@ -1363,10 +1496,21 @@ export async function createUserApi(payload: {
   return data;
 }
 
+export async function resetUserPinApi(id: string): Promise<CreateUserResponse> {
+  const res = await fetch(`${API_BASE}/users/${encodeURIComponent(id)}/reset-pin`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to reset PIN.');
+  return data;
+}
+
 export async function updateUserApi(
   id: string,
   payload: {
     fullName?: string;
+    designation?: string;
     role?: string;
     department?: string;
     plantId?: string;
