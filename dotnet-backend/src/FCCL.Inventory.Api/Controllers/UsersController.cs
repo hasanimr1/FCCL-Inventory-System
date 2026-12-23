@@ -39,6 +39,15 @@ public class UsersController : ControllerBase
 
         bool isLocked = u.LockedUntil.HasValue && u.LockedUntil.Value > DateTime.UtcNow;
         bool isOnline = u.IsLoggedIn && (!u.LastActivityAt.HasValue || u.LastActivityAt.Value > DateTime.UtcNow.AddMinutes(-30));
+        bool isAdminRole = roles.Contains("System Admin") || roles.Contains("Admin");
+        var permsMap = isAdminRole
+            ? EndpointPermissionCatalog.BuildAllAllowed()
+            : EndpointPermissionCatalog.ParsePermissions(u.EndpointPermissionsJson);
+        var permsJson = new JsonObject();
+        foreach (var kvp in permsMap)
+        {
+            permsJson[kvp.Key] = kvp.Value;
+        }
 
         return new JsonObject
         {
@@ -55,7 +64,9 @@ public class UsersController : ControllerBase
             ["lockedUntil"] = u.LockedUntil?.ToString("O"),
             ["isLoggedIn"] = isOnline,
             ["lastLoginAt"] = u.LastLoginAt?.ToString("O"),
-            ["lastActivityAt"] = u.LastActivityAt?.ToString("O")
+            ["lastActivityAt"] = u.LastActivityAt?.ToString("O"),
+            ["isAdmin"] = isAdminRole,
+            ["endpointPermissions"] = permsJson
         };
     }
 
@@ -277,7 +288,10 @@ public class UsersController : ControllerBase
         {
             user.IsActive = request["status"]!.ToString() == "Active";
             if (!user.IsActive)
+            {
                 user.IsLoggedIn = false;
+                await _userManager.UpdateSecurityStampAsync(user);
+            }
         }
 
         await _userManager.UpdateAsync(user);
@@ -296,6 +310,8 @@ public class UsersController : ControllerBase
         user.PinDigitHashes = hashesJson;
         user.LockedUntil = null;
         user.FailedAttempts = 0;
+        user.IsLoggedIn = false;
+        await _userManager.UpdateSecurityStampAsync(user);
         await _userManager.UpdateAsync(user);
 
         return Ok(new
@@ -304,6 +320,93 @@ public class UsersController : ControllerBase
             initialPin = newPin,
             user = await SanitizeUserAsync(user)
         });
+    }
+
+    [HttpGet("permissions/catalog")]
+    public IActionResult GetPermissionCatalog()
+    {
+        return Ok(EndpointPermissionCatalog.All.Select(d => new
+        {
+            key = d.Key,
+            label = d.Label,
+            route = d.Route,
+            description = d.Description
+        }));
+    }
+
+    [HttpGet("permissions")]
+    public async Task<IActionResult> GetAllUserPermissions()
+    {
+        var allUsers = _userManager.Users
+            .OrderBy(u => u.UserName)
+            .ToList();
+
+        var items = new List<JsonObject>();
+        foreach (var u in allUsers)
+        {
+            items.Add(await SanitizeUserAsync(u));
+        }
+
+        return Ok(new
+        {
+            catalog = EndpointPermissionCatalog.All.Select(d => new
+            {
+                key = d.Key,
+                label = d.Label,
+                route = d.Route,
+                description = d.Description
+            }),
+            users = items
+        });
+    }
+
+    [HttpPut("{id}/permissions")]
+    public async Task<IActionResult> UpdateUserPermissions(string id, [FromBody] UpdatePermissionsRequest request)
+    {
+        var user = await _userManager.FindByIdAsync(id);
+        if (user == null) return NotFound();
+
+        var roles = await _userManager.GetRolesAsync(user);
+        if (roles.Contains("System Admin") || roles.Contains("Admin"))
+        {
+            return BadRequest(new { error = "System Admin and Admin accounts always have full endpoint access." });
+        }
+
+        var normalized = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (var def in EndpointPermissionCatalog.All)
+        {
+            normalized[def.Key] = request.Permissions != null
+                && request.Permissions.TryGetValue(def.Key, out var allowed)
+                && allowed;
+        }
+
+        user.EndpointPermissionsJson = EndpointPermissionCatalog.SerializePermissions(normalized);
+        await _userManager.UpdateAsync(user);
+
+        return Ok(await SanitizeUserAsync(user));
+    }
+
+    [HttpPatch("{id}/permissions/{endpointKey}")]
+    public async Task<IActionResult> ToggleUserPermission(string id, string endpointKey, [FromBody] TogglePermissionRequest request)
+    {
+        if (!EndpointPermissionCatalog.ValidKeys.Contains(endpointKey))
+            return BadRequest(new { error = $"Unknown endpoint key '{endpointKey}'." });
+
+        var user = await _userManager.FindByIdAsync(id);
+        if (user == null) return NotFound();
+
+        var roles = await _userManager.GetRolesAsync(user);
+        if (roles.Contains("System Admin") || roles.Contains("Admin"))
+        {
+            return BadRequest(new { error = "System Admin and Admin accounts always have full endpoint access." });
+        }
+
+        var perms = EndpointPermissionCatalog.ParsePermissions(user.EndpointPermissionsJson);
+        perms[endpointKey.ToLowerInvariant()] = request.Allowed;
+        user.EndpointPermissionsJson = EndpointPermissionCatalog.SerializePermissions(perms);
+        await _userManager.UpdateAsync(user);
+
+        return Ok(await SanitizeUserAsync(user));
     }
 
     [HttpGet("notifications")]
@@ -331,3 +434,6 @@ public record UpdateUserRequest(
     string? PlantId = null,
     string? Status = null,
     string? Pin = null);
+
+public record UpdatePermissionsRequest(Dictionary<string, bool> Permissions);
+public record TogglePermissionRequest(bool Allowed);

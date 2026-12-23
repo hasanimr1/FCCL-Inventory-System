@@ -1,3 +1,5 @@
+using FCCL.Inventory.Api.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FCCL.Inventory.Domain.Entities;
@@ -8,6 +10,8 @@ namespace FCCL.Inventory.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
+[RequireEndpointPermission("workorders")]
 public class WorkOrdersController : ControllerBase
 {
     private readonly IApplicationDbContext _db;

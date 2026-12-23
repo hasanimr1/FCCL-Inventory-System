@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "dgSpecHash": "YUUbc63Og4E=",
+  "dgSpecHash": "MxcG/alg5JE=",
   "success": true,
   "projectFilePath": "C:\\Users\\HT LAPTOP\\Desktop\\FCCL\\Inventory Project\\FCCL-Inventory-System\\dotnet-backend\\src\\FCCL.Inventory.Domain\\FCCL.Inventory.Domain.csproj",
   "expectedPackageFiles": [
@@ -49,11 +49,8 @@
     "C:\\Users\\HT LAPTOP\\.nuget\\packages\\system.security.principal.windows\\5.0.0\\system.security.principal.windows.5.0.0.nupkg.sha512",
     "C:\\Users\\HT LAPTOP\\.nuget\\packages\\system.text.encodings.web\\8.0.0\\system.text.encodings.web.8.0.0.nupkg.sha512",
     "C:\\Users\\HT LAPTOP\\.nuget\\packages\\microsoft.netcore.app.ref\\9.0.15\\microsoft.netcore.app.ref.9.0.15.nupkg.sha512",
-    "C:\\Users\\HT LAPTOP\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x64\\9.0.15\\microsoft.netcore.app.runtime.win-x64.9.0.15.nupkg.sha512",
     "C:\\Users\\HT LAPTOP\\.nuget\\packages\\microsoft.windowsdesktop.app.ref\\9.0.15\\microsoft.windowsdesktop.app.ref.9.0.15.nupkg.sha512",
-    "C:\\Users\\HT LAPTOP\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x64\\9.0.15\\microsoft.windowsdesktop.app.runtime.win-x64.9.0.15.nupkg.sha512",
-    "C:\\Users\\HT LAPTOP\\.nuget\\packages\\microsoft.aspnetcore.app.ref\\9.0.15\\microsoft.aspnetcore.app.ref.9.0.15.nupkg.sha512",
-    "C:\\Users\\HT LAPTOP\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x64\\9.0.15\\microsoft.aspnetcore.app.runtime.win-x64.9.0.15.nupkg.sha512"
+    "C:\\Users\\HT LAPTOP\\.nuget\\packages\\microsoft.aspnetcore.app.ref\\9.0.15\\microsoft.aspnetcore.app.ref.9.0.15.nupkg.sha512"
   ],
   "logs": [
     {
@@ -65,8 +62,7 @@
       "filePath": "C:\\Users\\HT LAPTOP\\Desktop\\FCCL\\Inventory Project\\FCCL-Inventory-System\\dotnet-backend\\src\\FCCL.Inventory.Domain\\FCCL.Inventory.Domain.csproj",
       "libraryId": "Microsoft.AspNetCore.Identity",
       "targetGraphs": [
-        "net9.0",
-        "net9.0/win-x64"
+        "net9.0"
       ]
     }
   ]

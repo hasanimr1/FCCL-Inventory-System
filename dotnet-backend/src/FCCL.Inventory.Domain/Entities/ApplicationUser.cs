@@ -14,6 +14,7 @@ public class ApplicationUser : IdentityUser
     public string PinSalt { get; set; } = string.Empty;
     public string PinDigitHashesJson { get; set; } = string.Empty;
     public string PinDigitHashes { get; set; } = string.Empty;
+    public string EndpointPermissionsJson { get; set; } = "{}";
     public bool IsLoggedIn { get; set; }
     public DateTime? LastLoginAt { get; set; }
     public DateTime? LastActivityAt { get; set; }

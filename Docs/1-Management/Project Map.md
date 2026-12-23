@@ -139,7 +139,7 @@ Severity: **Critical** = would mislead acceptance or block the build; **High** =
 | ID | Finding | Evidence | Severity |
 |---|---|---|---|
 | C-01 | **No backend, no API, no persistence.** All state is `useState`; refresh resets everything. Zero `fetch`/`axios` calls. | `App.tsx`; grep = 0 | Critical |
-| C-02 | **Authorization does not exist.** `currentRole` is never read for a permission check. The role switcher changes a label and nothing else. | `App.tsx` | Critical |
+| C-02 | **Authorization does not exist.** `currentRole` is never read for a permission check. The role switcher changes a label and nothing else. *(Backend enforcement + per-user endpoint toggles implemented 2026-12-23 — see Changelog.)* | `App.tsx`; `RequireEndpointPermissionAttribute.cs`; `AdminUsersView.tsx` | Resolved (Backend) |
 | C-03 | **Audit attribution is hard-coded to five real-looking FCCL emails** regardless of selected role, and logs removed role names ("Plant Admin", "Store Officer", "Technician"). | `App.tsx:286,317,338,360,379,396,417,444,463,497` | Critical |
 | C-04 | **The "cryptographic" audit chain is neither cryptographic nor complete.** FNV-1a over 4 fields (`id`, `action`, `entityId`, `timestamp`); `actor`, `changesSummary` and `changes` are outside the hash. Editing the payload alone is undetectable. The UI claims "100% Verified". | `inventoryRules.ts` `computeRecordHash`; `AuditTrailView` | High |
 | C-05 | **Issuing more spares than exist silently clamps to zero.** `Math.max(0, stock - qty)` — no rejection, no shortfall, and the audit log records the full issue as if it succeeded. | `App.tsx` `handleIssueSpare` | High |
@@ -212,7 +212,7 @@ The core of this note. Every row is a place where a reader would be misled depen
 | R-02 | Roles | 4: System Admin, Admin, Employee, Auditor | 4: System Admin, **Plant Admin**, Auditor, Employee | 6 in `UserRole`; 5 in the switcher | 🔁 |
 | R-03 | Database | MSSQL Server | PostgreSQL/Prisma (stack table); MySQL (NFR-003) | None | 🔁 |
 | R-04 | Backend | ASP.NET Core + EF Core | NestJS | None | 🔁 |
-| R-05 | Auth | JWT + RBAC | Keycloak SSO + 2FA | None | 🔁 |
+| R-05 | Auth | JWT + RBAC | Keycloak SSO + 2FA | 3-of-6 partial PIN → JWT with `security_stamp` revocation + per-user endpoint permission toggles managed by System Admin (`AdminUsersView.tsx`) | ✅ |
 | R-06 | Plant isolation | Enforced server-side | Enforced in the database | Partial UI filtering; suppliers/scanner ignore it | 🔁 |
 | R-07 | Asset identifier | Asset tag, unique, never reused | Asset tag | Serial number is primary; tag hidden from UI and CSV | 🔁 |
 | R-08 | Lifecycle statuses | 6 (In Use, In Stock, Under Repair, Damaged, Missing, Disposed) | Same 6 (FR-006) | 5 different values (In Use, Spare, In Repair, Decommissioned, Scrapped) | 🔁 |
@@ -339,6 +339,7 @@ Newest first. One line per change; link the commit when there is one.
 
 | Date | Change |
 |---|---|
+| 2026-12-23 | Locked down all 11 previously open inventory API controllers with `[Authorize]` and `[RequireEndpointPermission("<key>")]`. Added `EndpointPermissionsJson` on `ApplicationUser`, `EndpointPermissionCatalog.cs`, `RequireEndpointPermissionAttribute.cs`, and permission endpoints in `UsersController.cs`. Added **Endpoint Access Control** toggle matrix in `AdminUsersView.tsx`. Added `security_stamp` / `IsActive` / `IsLoggedIn` JWT validation in `Program.cs`, fixed `change-pin` lockout and missing-hash check in `AuthController.cs`, required `Jwt:Key` (≥32 chars) outside Development, and guarded offline login fallback behind `import.meta.env.DEV` (aligned `MAX_LOGIN_ATTEMPTS` to `3`). Kept 3-of-6 partial PIN login unchanged for internal use. |
 | 2026-11-13 | [[09-backend-setup-plan]] created (G-1…G-12 gates, WP0–WP9, draft MSSQL schema, API surface, AC mapping). Snapshot §1 is unchanged and now stale in one respect: `backend/` contains an Express prototype (`backend/server.ts`) plus `data/mockInventoryData.ts`, and `frontend/src/utils` gained `authService`, `rbac`, `procurementService` and `sha256`; the SPA still makes no API calls. |
 | 2026-11-06 | Initial audit. Read the full spec, all 17 source files, ran type check, build, tests and a browser pass; created this note and linked it from the README. |
 

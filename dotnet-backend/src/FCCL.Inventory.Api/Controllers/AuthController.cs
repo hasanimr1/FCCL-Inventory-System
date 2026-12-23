@@ -18,16 +18,19 @@ public class AuthController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IConfiguration _configuration;
+    private readonly IWebHostEnvironment _env;
 
     private sealed record PinChallenge(string UserId, int[] Positions, DateTime ExpiresAt);
     private static readonly ConcurrentDictionary<string, PinChallenge> _challenges = new();
 
     public AuthController(
         UserManager<ApplicationUser> userManager,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IWebHostEnvironment env)
     {
         _userManager = userManager;
         _configuration = configuration;
+        _env = env;
     }
 
     private async Task<ApplicationUser?> FindUserByIdentifierAsync(string identifier)
@@ -200,7 +203,11 @@ public class AuthController : ControllerBase
             ?? roles.FirstOrDefault()
             ?? "Employee";
 
-        var jwt = await GenerateJwtToken(user, roles);
+        var jwt = GenerateJwtToken(user, roles);
+        var isAdminRole = roles.Contains("System Admin") || roles.Contains("Admin");
+        var endpointPermissions = isAdminRole
+            ? EndpointPermissionCatalog.BuildAllAllowed()
+            : EndpointPermissionCatalog.ParsePermissions(user.EndpointPermissionsJson);
 
         return Ok(new
         {
@@ -214,7 +221,9 @@ public class AuthController : ControllerBase
                 designation = user.Designation,
                 department = user.Department,
                 role = primaryRole,
-                plantId = user.PlantId
+                plantId = user.PlantId,
+                isAdmin = isAdminRole,
+                endpointPermissions
             }
         });
     }
@@ -271,6 +280,10 @@ public class AuthController : ControllerBase
         var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
             ?? roles.FirstOrDefault()
             ?? "Employee";
+        var isAdminRole = roles.Contains("System Admin") || roles.Contains("Admin");
+        var endpointPermissions = isAdminRole
+            ? EndpointPermissionCatalog.BuildAllAllowed()
+            : EndpointPermissionCatalog.ParsePermissions(user.EndpointPermissionsJson);
 
         return Ok(new
         {
@@ -280,7 +293,9 @@ public class AuthController : ControllerBase
             designation = user.Designation,
             department = user.Department,
             plantId = user.PlantId,
-            role = primaryRole
+            role = primaryRole,
+            isAdmin = isAdminRole,
+            endpointPermissions
         });
     }
 
@@ -336,29 +351,70 @@ public class AuthController : ControllerBase
         var user = await _userManager.FindByIdAsync(userId);
         if (user == null) return NotFound();
 
+        if (user.LockedUntil.HasValue && user.LockedUntil.Value > DateTime.UtcNow)
+        {
+            var remainingSec = (int)Math.Ceiling((user.LockedUntil.Value - DateTime.UtcNow).TotalSeconds);
+            return StatusCode(423, new
+            {
+                error = "Account is temporarily locked due to repeated failed attempts.",
+                locked = true,
+                remainingSeconds = remainingSec
+            });
+        }
+
+        if (string.IsNullOrWhiteSpace(user.PinDigitHashes))
+            return BadRequest(new { error = "Current PIN is not initialized. Contact your System Admin." });
+
         if (string.IsNullOrWhiteSpace(request.CurrentPin) || request.CurrentPin.Length != 6 || !request.CurrentPin.All(char.IsDigit))
             return BadRequest(new { error = "Current PIN must be exactly 6 numeric digits." });
 
         if (string.IsNullOrWhiteSpace(request.NewPin) || request.NewPin.Length != 6 || !request.NewPin.All(char.IsDigit))
             return BadRequest(new { error = "New PIN must be exactly 6 numeric digits." });
 
-        if (!string.IsNullOrEmpty(user.PinDigitHashes))
+        for (int pos = 1; pos <= 6; pos++)
         {
-            for (int pos = 1; pos <= 6; pos++)
+            if (!PinSecurityHelper.VerifyDigit(user.PinSalt, user.PinDigitHashes, pos, request.CurrentPin[pos - 1].ToString()))
             {
-                if (!PinSecurityHelper.VerifyDigit(user.PinSalt, user.PinDigitHashes, pos, request.CurrentPin[pos - 1].ToString()))
+                user.FailedAttempts += 1;
+                if (user.FailedAttempts >= 3)
                 {
-                    return BadRequest(new { error = "Current PIN is incorrect." });
+                    user.LockedUntil = DateTime.UtcNow.AddMinutes(15);
+                    await _userManager.UpdateAsync(user);
+                    return StatusCode(423, new
+                    {
+                        error = "Too many failed attempts. Account is locked for 15 minutes.",
+                        locked = true,
+                        remainingSeconds = 900
+                    });
                 }
+
+                await _userManager.UpdateAsync(user);
+                var remaining = 3 - user.FailedAttempts;
+                return BadRequest(new
+                {
+                    error = $"Current PIN is incorrect. {remaining} {(remaining == 1 ? "attempt" : "attempts")} left before lock.",
+                    attemptsRemaining = remaining
+                });
             }
         }
 
         var (salt, hashesJson) = PinSecurityHelper.CreatePinHashes(request.NewPin);
         user.PinSalt = salt;
         user.PinDigitHashes = hashesJson;
+        user.FailedAttempts = 0;
+        user.LockedUntil = null;
+        await _userManager.UpdateSecurityStampAsync(user);
         await _userManager.UpdateAsync(user);
 
-        return Ok(new { success = true, message = "Your 6-digit PIN has been updated." });
+        var roles = await _userManager.GetRolesAsync(user);
+        var refreshedToken = GenerateJwtToken(user, roles);
+
+        return Ok(new
+        {
+            success = true,
+            token = refreshedToken,
+            message = "Your 6-digit PIN has been updated."
+        });
     }
 
     private static int[] PickThreePositions()
@@ -375,9 +431,17 @@ public class AuthController : ControllerBase
         return selected;
     }
 
-    private async Task<string> GenerateJwtToken(ApplicationUser user, IList<string> roles)
+    private string GenerateJwtToken(ApplicationUser user, IList<string> roles)
     {
-        var secretKey = _configuration["Jwt:Key"] ?? "FCCLDefaultSecretKeyForJwtAuthenticationDevOnly";
+        var secretKey = _configuration["Jwt:Key"];
+        if (string.IsNullOrWhiteSpace(secretKey) || secretKey.Length < 32)
+        {
+            if (_env.IsDevelopment())
+                secretKey = "FCCLDefaultSecretKeyForJwtAuthenticationDevOnly";
+            else
+                throw new InvalidOperationException("Jwt:Key must be configured and at least 32 characters long in non-Development environments.");
+        }
+
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
@@ -386,7 +450,8 @@ public class AuthController : ControllerBase
             new Claim(JwtRegisteredClaimNames.Sub, user.Id),
             new Claim(ClaimTypes.NameIdentifier, user.Id),
             new Claim(ClaimTypes.Name, user.UserName!),
-            new Claim("plantId", user.PlantId)
+            new Claim("plantId", user.PlantId),
+            new Claim("security_stamp", user.SecurityStamp ?? string.Empty)
         };
 
         foreach (var role in roles)

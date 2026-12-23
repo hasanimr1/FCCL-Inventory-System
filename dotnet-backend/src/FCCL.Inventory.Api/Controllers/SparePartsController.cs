@@ -1,3 +1,5 @@
+using FCCL.Inventory.Api.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FCCL.Inventory.Domain.Entities;
@@ -9,6 +11,8 @@ namespace FCCL.Inventory.Api.Controllers;
 
 [ApiController]
 [Route("api/spare-parts")]
+[Authorize]
+[RequireEndpointPermission("spare-parts")]
 public class SparePartsController : ControllerBase
 {
     private readonly IApplicationDbContext _db;

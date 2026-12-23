@@ -985,7 +985,7 @@ export async function updateMyProfileApi(payload: {
 export async function changeMyPinApi(payload: {
   currentPin: string;
   newPin: string;
-}): Promise<{ success: boolean; message: string }> {
+}): Promise<{ success: boolean; message: string; token?: string }> {
   const res = await fetch(`${API_BASE}/auth/change-pin`, {
     method: 'POST',
     headers: getAuthHeaders(),
@@ -993,6 +993,9 @@ export async function changeMyPinApi(payload: {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Failed to update PIN.');
+  if (data.token) {
+    localStorage.setItem('fccl_jwt_token', data.token);
+  }
   return data;
 }
 
@@ -1024,12 +1027,19 @@ export async function requestChallengeApi(
       error: data.message || data.error || `Challenge failed (${res.status})`,
     };
   } catch (err) {
-    console.info('[apiService] Auth challenge API offline, using local challenge generator.');
+    if (import.meta.env.DEV) {
+      console.info('[apiService] Auth challenge API offline, using local challenge generator (dev only).');
+      return {
+        challengeToken: `local_${Date.now()}`,
+        positions: generatePositionChallenge(3, 6),
+      };
+    }
+    return {
+      challengeToken: '',
+      positions: [1, 3, 5],
+      error: 'Unable to reach the authentication server. Please try again later.',
+    };
   }
-  return {
-    challengeToken: `local_${Date.now()}`,
-    positions: generatePositionChallenge(3, 6),
-  };
 }
 
 /**
@@ -1090,10 +1100,26 @@ export async function verifyLoginApi(
       }
     }
   } catch {
-    console.info('[apiService] Auth login API offline, using local verification fallback.');
+    if (import.meta.env.DEV) {
+      console.info('[apiService] Auth login API offline, using local verification fallback (dev only).');
+      return verifyPartialPassword(currentUser, positions, submittedDigits);
+    }
+    return {
+      success: false,
+      locked: false,
+      message: 'Unable to reach the authentication server. Please try again later.',
+    };
   }
 
-  return verifyPartialPassword(currentUser, positions, submittedDigits);
+  if (import.meta.env.DEV && (!challengeToken || challengeToken.startsWith('local_'))) {
+    return verifyPartialPassword(currentUser, positions, submittedDigits);
+  }
+
+  return {
+    success: false,
+    locked: false,
+    message: 'Authentication failed. Please request a new challenge.',
+  };
 }
 
 /**
@@ -1420,6 +1446,13 @@ export async function bulkImportAssetsApi(file: File): Promise<BulkImportResult>
   return data as BulkImportResult;
 }
 
+export interface EndpointPermissionItem {
+  key: string;
+  label: string;
+  route: string;
+  description: string;
+}
+
 export interface ManagedUserRecord {
   id: string;
   username: string;
@@ -1435,7 +1468,14 @@ export interface ManagedUserRecord {
   isLoggedIn?: boolean;
   lastLoginAt?: string | null;
   lastActivityAt?: string | null;
+  isAdmin?: boolean;
+  endpointPermissions?: Record<string, boolean>;
   createdAt?: string;
+}
+
+export interface UserPermissionsMatrixResponse {
+  catalog: EndpointPermissionItem[];
+  users: ManagedUserRecord[];
 }
 
 export interface CreateUserResponse {
@@ -1551,6 +1591,55 @@ export async function deleteUserApi(id: string): Promise<void> {
   if (!res.ok) {
     throw new Error(await readErrorMessage(res, 'Failed to delete user'));
   }
+}
+
+export async function fetchUserPermissionsMatrixApi(
+  signal?: AbortSignal
+): Promise<UserPermissionsMatrixResponse> {
+  const res = await fetch(`${API_BASE}/users/permissions`, {
+    headers: getAuthHeaders(),
+    signal,
+  });
+  if (!res.ok) {
+    throw new Error(await readErrorMessage(res, 'Failed to load endpoint permissions'));
+  }
+  return await res.json();
+}
+
+export async function toggleUserEndpointPermissionApi(
+  userId: string,
+  endpointKey: string,
+  allowed: boolean
+): Promise<ManagedUserRecord> {
+  const res = await fetch(
+    `${API_BASE}/users/${encodeURIComponent(userId)}/permissions/${encodeURIComponent(endpointKey)}`,
+    {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ allowed }),
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to update permission (${res.status})`);
+  }
+  return data;
+}
+
+export async function updateUserEndpointPermissionsApi(
+  userId: string,
+  permissions: Record<string, boolean>
+): Promise<ManagedUserRecord> {
+  const res = await fetch(`${API_BASE}/users/${encodeURIComponent(userId)}/permissions`, {
+    method: 'PUT',
+    headers: getAuthHeaders(),
+    body: JSON.stringify({ permissions }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to save permissions (${res.status})`);
+  }
+  return data;
 }
 
 export async function fetchLoginUsersApi(): Promise<UserAccount[] | null> {

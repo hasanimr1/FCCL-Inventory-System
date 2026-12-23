@@ -1,7 +1,7 @@
 import { UserAccount, UserRole, PlantId } from '../types/inventory.ts';
 import { sha256 } from './sha256.ts';
 
-export const MAX_LOGIN_ATTEMPTS = 5;
+export const MAX_LOGIN_ATTEMPTS = 3;
 export const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes lockout
 
 /**

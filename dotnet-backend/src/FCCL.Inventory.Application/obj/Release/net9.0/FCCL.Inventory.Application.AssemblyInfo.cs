@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("FCCL.Inventory.Application")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ca0154bb4774aadfc0cc8bba7448431fba0cc544")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5cf6e16df069e2d0305959cac2592b79045373fe")]
 [assembly: System.Reflection.AssemblyProductAttribute("FCCL.Inventory.Application")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FCCL.Inventory.Application")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

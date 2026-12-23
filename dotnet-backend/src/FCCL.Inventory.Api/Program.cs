@@ -5,6 +5,8 @@ using FCCL.Inventory.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Serialization;
 
@@ -29,6 +31,19 @@ builder.Services.AddCors(options =>
 });
 
 // JWT Authentication (explicitly override Identity's cookie defaults for API routes)
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+{
+    if (builder.Environment.IsDevelopment())
+    {
+        jwtKey = "FCCLDefaultSecretKeyForJwtAuthenticationDevOnly";
+    }
+    else
+    {
+        throw new InvalidOperationException("Jwt:Key must be configured and at least 32 characters long in non-Development environments.");
+    }
+}
+
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -43,9 +58,37 @@ builder.Services.AddAuthentication(options =>
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            ValidIssuer = builder.Configuration["Jwt:Issuer"],
-            ValidAudience = builder.Configuration["Jwt:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"] ?? "FCCLDefaultSecretKeyForJwtAuthenticationDevOnly"))
+            ValidIssuer = builder.Configuration["Jwt:Issuer"] ?? "FCCLInventory",
+            ValidAudience = builder.Configuration["Jwt:Audience"] ?? "FCCLInventoryUsers",
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var userId = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
+                    ?? context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Sub);
+                if (string.IsNullOrEmpty(userId))
+                {
+                    context.Fail("Missing user identifier claim.");
+                    return;
+                }
+
+                var userManager = context.HttpContext.RequestServices.GetRequiredService<UserManager<ApplicationUser>>();
+                var user = await userManager.FindByIdAsync(userId);
+                if (user == null || !user.IsActive || !user.IsLoggedIn)
+                {
+                    context.Fail("Session is no longer active.");
+                    return;
+                }
+
+                var tokenStamp = context.Principal?.FindFirstValue("security_stamp");
+                if (!string.IsNullOrEmpty(user.SecurityStamp) && tokenStamp != user.SecurityStamp)
+                {
+                    context.Fail("Token has been revoked.");
+                }
+            }
         };
     });
 

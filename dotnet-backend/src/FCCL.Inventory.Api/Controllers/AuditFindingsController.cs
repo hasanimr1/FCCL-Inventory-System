@@ -1,5 +1,7 @@
+using FCCL.Inventory.Api.Authorization;
 using FCCL.Inventory.Domain.Entities;
 using FCCL.Inventory.Domain.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +9,8 @@ namespace FCCL.Inventory.Api.Controllers;
 
 [ApiController]
 [Route("api/audit-findings")]
+[Authorize]
+[RequireEndpointPermission("audit-findings")]
 public class AuditFindingsController : ControllerBase
 {
     private readonly IApplicationDbContext _db;

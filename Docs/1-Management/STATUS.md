@@ -138,3 +138,24 @@ Get-ChildItem -Path "frontend\src" -Recurse -Filter "*.tsx" |
   Select-String -Pattern "window\.alert|window\.confirm|\balert\(|\bconfirm\("
 # → No matches ✅
 ```
+
+---
+
+## 7. Authentication & Per-User Endpoint Access Control Update (Dec 23, 2026)
+
+### Decisions Confirmed
+- **3-of-6 partial PIN login kept as-is** (internal system; no PIN complexity or hashing overhaul).
+- **Dynamic per-user endpoint permissions:** System Admin assigns or revokes access to each inventory API endpoint per user via toggle buttons inside User Management.
+- **Offline demo fallback:** Restricted to development mode (`import.meta.env.DEV`) only; disabled in production builds.
+
+### Changes Implemented
+| Area | Change |
+|:---|:---|
+| **`ApplicationUser.cs` & `DbSeeder.cs`** | Added `EndpointPermissionsJson` column to store per-user endpoint rights (JSON dictionary, deny-by-default for non-admins). |
+| **`EndpointPermissionCatalog.cs`** | Added shared catalog of 11 inventory endpoint keys (`assets`, `workorders`, `procurement`, `spare-parts`, `racks`, `vendors`, `employees`, `categories`, `audit-logs`, `audit-findings`, `change-events`). |
+| **`RequireEndpointPermissionAttribute.cs`** | Added authorization filter enforcing live DB permission checks per request. `System Admin` and `Admin` always retain full access. |
+| **11 API Controllers** | Added `[Authorize]` and `[RequireEndpointPermission("<key>")]` to `Assets`, `AuditFindings`, `AuditTrail`, `Categories`, `ChangeEvents`, `Employees`, `Procurement`, `Racks`, `SpareParts`, `Vendors`, and `WorkOrders` controllers. |
+| **`UsersController.cs`** | Added `GET /api/users/permissions/catalog`, `GET /api/users/permissions`, `PUT /api/users/{id}/permissions`, and `PATCH /api/users/{id}/permissions/{endpointKey}`. Revokes existing tokens (`UpdateSecurityStampAsync` + `IsLoggedIn = false`) on deactivation and PIN reset. |
+| **`Program.cs` & `AuthController.cs`** | Added `security_stamp` claim and `OnTokenValidated` check for immediate JWT revocation on logout/deactivation/PIN reset. Required `Jwt:Key` (≥32 chars) outside Development. Fixed `change-pin` to never skip `CurrentPin` verification, enforce 3-attempt lockout, and issue a refreshed token. Removed unused `async` on `GenerateJwtToken`. |
+| **`AdminUsersView.tsx` & `apiService.ts`** | Added **Endpoint Access Control** tab in User Management with per-user, per-endpoint toggle switches (`role="switch"`), optimistic updates, and Allow All / Revoke All buttons. |
+| **`apiService.ts` & `authService.ts`** | Guarded offline mock-login fallback behind `import.meta.env.DEV`. Aligned `MAX_LOGIN_ATTEMPTS` to `3` to match the backend. |
