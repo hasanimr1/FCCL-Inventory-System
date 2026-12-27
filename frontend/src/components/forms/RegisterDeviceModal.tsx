@@ -236,9 +236,11 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
     const errs: Record<string, string> = {};
     if (!modelName.trim()) errs.modelName = 'Model Name is mandatory.';
     if (!serialNumber.trim()) errs.serialNumber = 'Serial Number is mandatory.';
+
     if (qty <= 0) errs.qty = 'Quantity must be at least 1.';
-    if (costPKR <= 0) errs.costPKR = 'Cost is mandatory.';
+    if (costPKR <= 0) errs.costPKR = 'Cost must be greater than 0.';
     if (!warrantyEndDate) errs.warrantyEndDate = 'Warranty End Date is mandatory.';
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -521,7 +523,7 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
                   value={modelName}
                   onChange={(e) => setModelName(e.target.value)}
                   placeholder="Select or type model name"
-                  className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228]"
+                  className={`w-full text-xs border ${errors.modelName ? 'border-red-500' : 'border-slate-300'} rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228]`}
                 />
                 {errors.modelName && <p className="text-[11px] text-red-600 mt-0.5">{errors.modelName}</p>}
               </div>
@@ -535,7 +537,7 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
                   value={serialNumber}
                   onChange={(e) => setSerialNumber(e.target.value)}
                   placeholder="e.g. SRV-DL-889421"
-                  className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228] font-mono"
+                  className={`w-full text-xs border ${errors.serialNumber ? 'border-red-500' : 'border-slate-300'} rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228] font-mono`}
                 />
                 {errors.serialNumber && <p className="text-[11px] text-red-600 mt-0.5">{errors.serialNumber}</p>}
               </div>
@@ -562,7 +564,7 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
                     disabled={!!editingAssetId}
                     value={qty}
                     onChange={(e) => setQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                    className="flex-1 text-center text-xs border border-slate-300 rounded-lg py-2 text-slate-800 font-semibold focus:outline-none focus:border-[#0c4228] disabled:bg-slate-100"
+                    className={`flex-1 text-center text-xs border ${errors.qty ? 'border-red-500' : 'border-slate-300'} rounded-lg py-2 text-slate-800 font-semibold focus:outline-none focus:border-[#0c4228] disabled:bg-slate-100`}
                   />
                   <button
                     type="button"
@@ -573,6 +575,7 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                {errors.qty && <p className="text-[11px] text-red-600 mt-0.5">{errors.qty}</p>}
               </div>
 
               <div>
@@ -585,7 +588,7 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
                   value={costPKR || ''}
                   onChange={(e) => setCostPKR(parseFloat(e.target.value) || 0)}
                   placeholder="0.00"
-                  className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228]"
+                  className={`w-full text-xs border ${errors.costPKR ? 'border-red-500' : 'border-slate-300'} rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228]`}
                 />
                 {errors.costPKR && <p className="text-[11px] text-red-600 mt-0.5">{errors.costPKR}</p>}
               </div>
@@ -601,7 +604,7 @@ export const RegisterDeviceModal: React.FC<RegisterDeviceModalProps> = ({
                   type="date"
                   value={warrantyEndDate}
                   onChange={(e) => setWarrantyEndDate(e.target.value)}
-                  className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#0c4228]"
+                  className={`w-full text-xs border ${errors.warrantyEndDate ? 'border-red-500' : 'border-slate-300'} rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#0c4228]`}
                 />
                 {errors.warrantyEndDate && (
                   <p className="text-[11px] text-red-600 mt-0.5">{errors.warrantyEndDate}</p>

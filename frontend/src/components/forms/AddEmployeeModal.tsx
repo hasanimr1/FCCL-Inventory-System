@@ -6,6 +6,7 @@ import { EntityAuditModal } from './EntityAuditModal.tsx';
 import { Search, Plus, Check } from 'lucide-react';
 import { Employee, PlantId, AuditLog } from '../../types/inventory.ts';
 import { fetchDepartmentsFromApi, createDepartmentApi } from '../../utils/apiService.ts';
+import { phoneRegex, emailRegex, validateField } from '../../utils/validation.ts';
 
 interface AddEmployeeModalProps {
   isOpen: boolean;
@@ -147,7 +148,15 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
   const validate = () => {
     const errs: Record<string, string> = {};
     if (!employeeName.trim()) errs.employeeName = 'Employee Name is mandatory.';
+    else {
+      const eErr = validateField(employeeName, { required: true });
+      if (eErr) errs.employeeName = eErr;
+    }
     if (!designation.trim()) errs.designation = 'Designation is mandatory.';
+    else {
+      const dErr = validateField(designation, { required: true });
+      if (dErr) errs.designation = dErr;
+    }
     if (!employeeId.trim()) {
       errs.employeeId = 'Employee ID is mandatory.';
     } else if (
@@ -155,8 +164,24 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
       existingEmployees.some((e) => e.employeeNumber.toLowerCase() === employeeId.trim().toLowerCase())
     ) {
       errs.employeeId = 'Each Employee ID must be unique. An ID that already exists is not accepted.';
+    } else {
+      const iErr = validateField(employeeId, { required: true });
+      if (iErr) errs.employeeId = iErr;
     }
     if (!department.trim()) errs.department = 'Department is mandatory.';
+    else {
+      const deErr = validateField(department, { required: true });
+      if (deErr) errs.department = deErr;
+    }
+    // Phone validation (optional but format-checked if provided)
+    if (phone.trim()) {
+      if (!phoneRegex.test(phone.trim())) errs.phone = `Phone must match format: +92 300 1234567`;
+    }
+
+    if (email.trim() && !emailRegex.test(email.trim())) {
+      errs.email = 'Invalid email format.';
+    }
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -333,6 +358,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
               placeholder="name@fccl.com.pk"
               className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228]"
             />
+            {errors.email && <p className="text-[11px] text-red-600 mt-0.5">{errors.email}</p>}
           </div>
         </div>
 
@@ -408,9 +434,10 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
             type="text"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="+92 300 0000000"
+            placeholder="+92 300 1234567"
             className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#0c4228]"
           />
+          {errors.phone && <p className="text-[11px] text-red-600 mt-0.5">{errors.phone}</p>}
         </div>
       </FormModalWindow>
 

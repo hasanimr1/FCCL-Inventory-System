@@ -90,14 +90,32 @@ public class AssetsController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CreateAsset([FromBody] Asset asset)
     {
+        // Validate required fields
         if (string.IsNullOrWhiteSpace(asset.Model))
         {
             return BadRequest(new { error = "Asset model is required." });
         }
+        if (asset.Model.Length > 100)
+        {
+            return BadRequest(new { error = "Asset model cannot exceed 100 characters." });
+        }
+
+        if (string.IsNullOrWhiteSpace(asset.SerialNumber))
+        {
+            return BadRequest(new { error = "Asset Serial Number is required." });
+        }
+        if (asset.SerialNumber.Length > 50)
+        {
+            return BadRequest(new { error = "Asset Serial Number cannot exceed 50 characters." });
+        }
 
         if (asset.PurchaseCost < 0)
         {
-            return BadRequest(new { error = "PurchaseCost must be a non-negative number." });
+            return BadRequest(new { error = "Purchase Cost must be a non-negative number." });
+        }
+        if (asset.PurchaseCost > 100000000) // arbitrary max limit
+        {
+            return BadRequest(new { error = "Purchase Cost cannot exceed 100,000,000 PKR." });
         }
 
         if (string.IsNullOrWhiteSpace(asset.AssetTag))

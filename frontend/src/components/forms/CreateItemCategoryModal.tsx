@@ -5,6 +5,7 @@ import { EntityAuditModal } from './EntityAuditModal.tsx';
 import { EntityLookupModal } from './EntityLookupModal.tsx';
 import { Search } from 'lucide-react';
 import { ItemCategory, AuditLog } from '../../types/inventory.ts';
+import { validateField } from '../../utils/validation.ts';
 
 interface CreateItemCategoryModalProps {
   isOpen: boolean;
@@ -165,8 +166,9 @@ export const CreateItemCategoryModal: React.FC<CreateItemCategoryModalProps> = (
     const errs: Record<string, string> = {};
     const codeLetters = extractCodeLetters(categoryCode);
 
-    if (!categoryCode.trim() || !codeLetters) {
-      errs.categoryCode = 'Category Code is mandatory.';
+    const codeErr = validateField(categoryCode, { required: true });
+    if (codeErr) {
+      errs.categoryCode = codeErr;
     } else if (
       !isEditMode &&
       existingCategories.some((c) => {
@@ -180,15 +182,11 @@ export const CreateItemCategoryModal: React.FC<CreateItemCategoryModalProps> = (
       errs.categoryCode = `The 3-letter code "${codeLetters.slice(0, 3)}" already exists. A unique 3-letter code must be used.`;
     }
 
-    if (!categoryName.trim()) {
-      errs.categoryName = 'Category Name is mandatory.';
-    }
+    const nameErr = validateField(categoryName, { required: true });
+    if (nameErr) errs.categoryName = nameErr;
 
-    if (!categoryDescription.trim()) {
-      errs.categoryDescription = 'Category Description is mandatory.';
-    } else if (categoryDescription.length > 250) {
-      errs.categoryDescription = 'Description cannot exceed 250 characters.';
-    }
+    const descErr = validateField(categoryDescription, { required: true, max: 250 });
+    if (descErr) errs.categoryDescription = descErr;
 
     setErrors(errs);
     return Object.keys(errs).length === 0;

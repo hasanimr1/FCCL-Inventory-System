@@ -173,6 +173,7 @@ export interface WorkOrder {
   completionNotes?: string;
   completedAt?: string;
   authorizedHardwareChange?: string;
+  plannedChangesJson?: string;
   notes?: string;
   closureDetails?: string;
 }

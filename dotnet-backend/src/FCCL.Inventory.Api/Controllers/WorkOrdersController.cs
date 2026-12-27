@@ -79,14 +79,33 @@ public class WorkOrdersController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CreateWorkOrder([FromBody] WorkOrder workOrder)
     {
+        // Validate required fields
         if (string.IsNullOrWhiteSpace(workOrder.Description))
         {
             return BadRequest(new { error = "Work order description is required." });
+        }
+        if (workOrder.Description.Length > 500)
+        {
+            return BadRequest(new { error = "Work order description cannot exceed 500 characters." });
         }
 
         if (string.IsNullOrWhiteSpace(workOrder.WorkOrderNumber))
         {
             workOrder.WorkOrderNumber = $"WO-HTR-{DateTime.UtcNow.Year}-{Random.Shared.Next(100, 999)}";
+        }
+        if (workOrder.WorkOrderNumber.Length > 30)
+        {
+            return BadRequest(new { error = "Work order number cannot exceed 30 characters." });
+        }
+
+        if (!Enum.IsDefined(typeof(WorkOrderPriority), workOrder.Priority))
+        {
+            return BadRequest(new { error = "Invalid priority value." });
+        }
+
+        if (!Enum.IsDefined(typeof(WorkOrderStatus), workOrder.Status))
+        {
+            return BadRequest(new { error = "Invalid status value." });
         }
 
         workOrder.DateReported = DateTime.UtcNow;
@@ -143,6 +162,15 @@ public class WorkOrdersController : ControllerBase
             existingOrder.WorkPerformed = updatedWorkOrder.WorkPerformed;
         if (updatedWorkOrder.PartsUsed != null)
             existingOrder.PartsUsed = updatedWorkOrder.PartsUsed;
+
+        // Handle automated asset spec updates upon approval
+        if (updatedWorkOrder.Status == WorkOrderStatus.Approved &&
+            existingOrder.Status != WorkOrderStatus.Approved &&
+            !string.IsNullOrWhiteSpace(updatedWorkOrder.PlannedChangesJson))
+        {
+            await ApplyAssetSpecChangesAsync(existingOrder, updatedWorkOrder.PlannedChangesJson);
+        }
+
         existingOrder.TimeSpent = updatedWorkOrder.TimeSpent;
         existingOrder.Cost = updatedWorkOrder.Cost;
 
@@ -186,5 +214,35 @@ public class WorkOrdersController : ControllerBase
         await _db.SaveChangesAsync();
 
         return NoContent();
+    }
+
+    private async Task ApplyAssetSpecChangesAsync(WorkOrder workOrder, string changesJson)
+    {
+        if (!workOrder.AssetId.HasValue) return;
+
+        var asset = await _db.Assets.FindAsync(workOrder.AssetId.Value);
+        if (asset == null) return;
+
+        var changes = System.Text.Json.JsonSerializer.Deserialize<List<HardwareChange>>(changesJson);
+        if (changes == null || changes.Count == 0) return;
+
+        var currentSpecs = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(asset.CustomSpecifications ?? "{}") ?? new();
+
+        foreach (var change in changes)
+        {
+            if (currentSpecs.GetValueOrDefault(change.Component) != change.OldValue)
+            {
+                throw new InvalidOperationException($"Conflict: Asset spec for {change.Component} changed.");
+            }
+            currentSpecs[change.Component] = change.NewValue;
+        }
+
+        asset.CustomSpecifications = System.Text.Json.JsonSerializer.Serialize(currentSpecs);
+        workOrder.PlannedChangesJson = changesJson;
+
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Automated Spec Update", "Asset", asset.Id, asset.PlantId,
+            $"Automated update to asset {asset.AssetTag} specs based on WO {workOrder.WorkOrderNumber}");
     }
 }

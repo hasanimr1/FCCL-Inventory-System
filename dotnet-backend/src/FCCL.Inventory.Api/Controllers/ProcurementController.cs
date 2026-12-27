@@ -44,9 +44,27 @@ public class ProcurementController : ControllerBase
     [HttpPost("prs")]
     public async Task<IActionResult> CreatePurchaseRequest([FromBody] PurchaseRequest pr)
     {
-        if (string.IsNullOrWhiteSpace(pr.Title))
+        if (string.IsNullOrWhiteSpace(pr.Title) || pr.Title.Length > 200)
         {
-            return BadRequest(new { error = "Purchase Request title is required." });
+            return BadRequest(new { error = "Valid Purchase Request title (max 200 chars) is required." });
+        }
+        if (string.IsNullOrWhiteSpace(pr.Department))
+        {
+            return BadRequest(new { error = "Department is required." });
+        }
+        if (string.IsNullOrWhiteSpace(pr.Justification))
+        {
+            return BadRequest(new { error = "Justification is required." });
+        }
+        if (pr.Items == null || pr.Items.Count == 0)
+        {
+            return BadRequest(new { error = "At least one item is required." });
+        }
+        foreach (var item in pr.Items)
+        {
+            if (string.IsNullOrWhiteSpace(item.Description)) return BadRequest(new { error = "Item description is required." });
+            if (item.Quantity <= 0) return BadRequest(new { error = "Quantity must be greater than 0." });
+            if (item.UnitCost < 0) return BadRequest(new { error = "Unit cost cannot be negative." });
         }
 
         if (string.IsNullOrWhiteSpace(pr.PrNumber))

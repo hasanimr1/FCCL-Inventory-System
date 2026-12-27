@@ -4,6 +4,7 @@ import { EntityLookupModal } from './EntityLookupModal.tsx';
 import { EntityAuditModal } from './EntityAuditModal.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { Plus, Trash2, Send, Save, Search } from 'lucide-react';
+import { validateField } from '../../utils/validation.ts';
 import {
   PlantId,
   AssetCategory,
@@ -190,17 +191,27 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
 
   const validate = () => {
     const errs: Record<string, string> = {};
-    if (!requestTitle.trim()) errs.requestTitle = 'Request title is mandatory.';
-    if (!justification.trim()) errs.justification = 'Business justification is mandatory.';
+    const tErr = validateField(requestTitle, { required: true });
+    if (tErr) errs.requestTitle = tErr;
+
+    const dErr = validateField(department, { required: true });
+    if (dErr) errs.department = dErr;
+
+    const jErr = validateField(justification, { required: true });
+    if (jErr) errs.justification = jErr;
+
     if (items.length === 0) {
       errs.items = 'At least one line item is required.';
     } else {
       items.forEach((it, idx) => {
-        if (!it.description.trim()) {
-          errs[`item_${idx}`] = 'Item description is required.';
-        }
+        const idErr = validateField(it.description, { required: true });
+        if (idErr) errs[`item_desc_${idx}`] = idErr;
+
         if (it.qty <= 0) {
-          errs[`qty_${idx}`] = 'Quantity must be 1 or more.';
+          errs[`item_qty_${idx}`] = 'Quantity must be 1 or more.';
+        }
+        if (it.unitPrice < 0) {
+          errs[`item_price_${idx}`] = 'Unit price cannot be negative.';
         }
       });
     }
@@ -385,6 +396,7 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
               disabled={isLocked}
               className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 focus:outline-none focus:border-[#0c4228] disabled:bg-slate-100"
             />
+            {errors.department && <p className="text-[11px] text-red-600 mt-1">{errors.department}</p>}
           </div>
 
           <div>
@@ -502,8 +514,8 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
                         placeholder="Description / model"
                         className="w-full text-xs border border-slate-300 rounded-md px-2.5 py-1.5 bg-white text-slate-800"
                       />
-                      {errors[`item_${idx}`] && (
-                        <p className="text-[10px] text-red-600 mt-0.5">{errors[`item_${idx}`]}</p>
+                      {errors[`item_desc_${idx}`] && (
+                        <p className="text-[10px] text-red-600 mt-0.5">{errors[`item_desc_${idx}`]}</p>
                       )}
                     </div>
 
@@ -517,6 +529,9 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
                         placeholder="Qty"
                         className="w-16 text-xs text-center border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
                       />
+                      {errors[`item_qty_${idx}`] && (
+                        <p className="text-[10px] text-red-600 mt-0.5">{errors[`item_qty_${idx}`]}</p>
+                      )}
 
                       <input
                         type="number"
@@ -527,6 +542,9 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
                         placeholder="Unit price"
                         className="w-24 text-xs text-right border border-slate-300 rounded-md px-2 py-1.5 bg-white text-slate-800"
                       />
+                      {errors[`item_price_${idx}`] && (
+                        <p className="text-[10px] text-red-600 mt-0.5">{errors[`item_price_${idx}`]}</p>
+                      )}
 
                       <button
                         type="button"

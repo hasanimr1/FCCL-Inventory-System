@@ -51,11 +51,22 @@ public class CategoriesController : ControllerBase
         {
             return BadRequest(new { error = "Category name is required." });
         }
+        if (string.IsNullOrWhiteSpace(category.Description))
+        {
+            return BadRequest(new { error = "Category description is required." });
+        }
+        if (category.Description.Length > 250)
+        {
+            return BadRequest(new { error = "Category description cannot exceed 250 characters." });
+        }
 
         if (string.IsNullOrWhiteSpace(category.Code))
         {
             category.Code = $"CAT-{Random.Shared.Next(100, 999)}";
         }
+
+        if (await _db.ItemCategories.AnyAsync(c => c.Code == category.Code))
+            return BadRequest(new { error = "Category code must be unique." });
 
         _db.ItemCategories.Add(category);
         await _db.SaveChangesAsync();

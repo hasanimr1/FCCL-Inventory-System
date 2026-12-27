@@ -5,6 +5,7 @@ import { EntityLookupModal } from './EntityLookupModal.tsx';
 import { EntityAuditModal } from './EntityAuditModal.tsx';
 import { Search } from 'lucide-react';
 import { Vendor, AuditLog } from '../../types/inventory.ts';
+import { phoneRegex, emailRegex } from '../../utils/validation.ts';
 
 interface AddVendorModalProps {
   isOpen: boolean;
@@ -91,7 +92,17 @@ export const AddVendorModal: React.FC<AddVendorModalProps> = ({
     const errs: Record<string, string> = {};
     if (!vendorName.trim()) errs.vendorName = 'Vendor Name (Company Name) is mandatory.';
     if (!pointOfContact.trim()) errs.pointOfContact = 'Point of Contact (Focal Person) is mandatory.';
-    if (!vendorContact.trim()) errs.vendorContact = 'Contact Number is mandatory.';
+
+    if (!vendorContact.trim()) {
+      errs.vendorContact = 'Contact Number is mandatory.';
+    } else if (!phoneRegex.test(vendorContact.trim())) {
+      errs.vendorContact = 'Format: +92 300 1234567';
+    }
+
+    if (vendorEmail.trim() && !emailRegex.test(vendorEmail.trim())) {
+      errs.vendorEmail = 'Invalid email format.';
+    }
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };

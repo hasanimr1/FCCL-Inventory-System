@@ -42,5 +42,15 @@ public class WorkOrder : IPlantScoped
     public TimeSpan TimeSpent { get; set; }
     public decimal Cost { get; set; }
 
+    // JSON column to store hardware spec changes: List<HardwareChange>
+    public string? PlannedChangesJson { get; set; }
+
     public ICollection<AuditLog> AuditLogs { get; set; } = new List<AuditLog>();
+}
+
+public class HardwareChange
+{
+    public string Component { get; set; } = string.Empty;
+    public string OldValue { get; set; } = string.Empty;
+    public string NewValue { get; set; } = string.Empty;
 }

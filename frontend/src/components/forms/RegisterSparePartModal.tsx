@@ -5,6 +5,7 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { EntityLookupModal } from './EntityLookupModal.tsx';
 import { EntityAuditModal } from './EntityAuditModal.tsx';
 import { Minus, Plus, Lock, Search, PackageSearch } from 'lucide-react';
+import { validateField } from '../../utils/validation.ts';
 import { StockItem, PurchaseOrder, Vendor, ItemCategory, AuditLog } from '../../types/inventory.ts';
 
 interface RegisterSparePartModalProps {
@@ -153,8 +154,12 @@ export const RegisterSparePartModal: React.FC<RegisterSparePartModalProps> = ({
   const validateManual = () => {
     const errs: Record<string, string> = {};
     if (qty < (editingPartId ? 0 : 1)) errs.qty = 'Qty must start at 1.';
-    if (costPKR <= 0) errs.costPKR = 'Cost is mandatory.';
+
+    const cErr = validateField(costPKR.toString(), { required: true, min: 0 });
+    if (cErr) errs.costPKR = cErr;
+
     if (minThreshold < 1) errs.minThreshold = 'Minimum threshold must be 1 or more.';
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };

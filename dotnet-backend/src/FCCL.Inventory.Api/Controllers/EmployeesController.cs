@@ -74,11 +74,18 @@ public class EmployeesController : ControllerBase
         {
             return BadRequest(new { error = "Employee name is required." });
         }
-
         if (string.IsNullOrWhiteSpace(employee.EmployeeNumber))
         {
             employee.EmployeeNumber = $"EMP-{DateTime.UtcNow.Year}-{Random.Shared.Next(1000, 9999)}";
         }
+
+        // Validation
+        if (string.IsNullOrWhiteSpace(employee.Department)) return BadRequest(new { error = "Department is required." });
+        if (!string.IsNullOrWhiteSpace(employee.ContactDetails) && !employee.ContactDetails.Contains("@"))
+            return BadRequest(new { error = "Invalid email format." });
+
+        if (await _db.Employees.AnyAsync(e => e.EmployeeNumber == employee.EmployeeNumber))
+            return BadRequest(new { error = "Employee number must be unique." });
 
         employee.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, employee.PlantId);
 

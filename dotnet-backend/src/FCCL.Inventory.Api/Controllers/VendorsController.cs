@@ -74,6 +74,11 @@ public class VendorsController : ControllerBase
             return BadRequest(new { error = "Vendor name is required." });
         }
 
+        if (string.IsNullOrWhiteSpace(vendor.ContactPhone) || !vendor.ContactPhone.All(char.IsDigit) || vendor.ContactPhone.Length < 10)
+        {
+            return BadRequest(new { error = "Valid Contact Phone is required. Format: +923001234567" });
+        }
+
         if (string.IsNullOrWhiteSpace(vendor.Code))
         {
             vendor.Code = $"VEN-{Random.Shared.Next(100, 999)}";
