@@ -181,17 +181,6 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
           >
             <span>+ Item Category</span>
           </button>
-          <button
-            onClick={() => {
-              setEditingStockItem(null);
-              setIsAddModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0c4228] hover:bg-[#08301d] rounded-lg transition-colors shadow-xs cursor-pointer"
-            title="Form F-04: Register Spare Parts"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Spare Part</span>
-          </button>
         </div>
       </div>
 
@@ -386,7 +375,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                         {formatPKR(item.unitPricePKR)}
                       </td>
 
-                      {/* Vendor Link & Lead Time */}
+                      {/* Vendor Link */}
                       <td className="py-3.5 px-4 text-slate-600">
                         {vendor ? (
                           <button
@@ -395,12 +384,11 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                           >
                             {vendor.name}
                           </button>
+                        ) : item.vendorId && isNaN(Number(item.vendorId)) ? (
+                          <span className="font-medium text-slate-800">{item.vendorId}</span>
                         ) : (
                           <span>Unassigned Vendor</span>
                         )}
-                        <span className="text-[11px] text-slate-400 block mt-0.5">
-                          SLA Lead: {item.leadTimeDays} days
-                        </span>
                       </td>
 
                       {/* Action buttons: Issue Spares / Restock */}

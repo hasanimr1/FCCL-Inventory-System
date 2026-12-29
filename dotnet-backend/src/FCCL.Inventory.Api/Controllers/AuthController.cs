@@ -50,8 +50,8 @@ public class AuthController : ControllerBase
             return Ok(new { found = false });
 
         var roles = await _userManager.GetRolesAsync(user);
-        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
-            ?? roles.FirstOrDefault()
+        var primaryRole = roles.FirstOrDefault(r => r == "Admin")
+            ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
 
         var isLocked = user.LockedUntil.HasValue && user.LockedUntil.Value > DateTime.UtcNow;
@@ -199,12 +199,12 @@ public class AuthController : ControllerBase
         await _userManager.UpdateAsync(user);
 
         var roles = await _userManager.GetRolesAsync(user);
-        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
-            ?? roles.FirstOrDefault()
+        var primaryRole = roles.FirstOrDefault(r => r == "Admin")
+            ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
 
         var jwt = GenerateJwtToken(user, roles);
-        var isAdminRole = roles.Contains("System Admin") || roles.Contains("Admin");
+        var isAdminRole = roles.Contains("Admin");
         var endpointPermissions = isAdminRole
             ? EndpointPermissionCatalog.BuildAllAllowed()
             : EndpointPermissionCatalog.ParsePermissions(user.EndpointPermissionsJson);
@@ -277,10 +277,10 @@ public class AuthController : ControllerBase
         if (user == null) return NotFound();
 
         var roles = await _userManager.GetRolesAsync(user);
-        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
-            ?? roles.FirstOrDefault()
+        var primaryRole = roles.FirstOrDefault(r => r == "Admin")
+            ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
-        var isAdminRole = roles.Contains("System Admin") || roles.Contains("Admin");
+        var isAdminRole = roles.Contains("Admin");
         var endpointPermissions = isAdminRole
             ? EndpointPermissionCatalog.BuildAllAllowed()
             : EndpointPermissionCatalog.ParsePermissions(user.EndpointPermissionsJson);
@@ -320,8 +320,8 @@ public class AuthController : ControllerBase
         await _userManager.UpdateAsync(user);
 
         var roles = await _userManager.GetRolesAsync(user);
-        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
-            ?? roles.FirstOrDefault()
+        var primaryRole = roles.FirstOrDefault(r => r == "Admin")
+            ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
 
         return Ok(new

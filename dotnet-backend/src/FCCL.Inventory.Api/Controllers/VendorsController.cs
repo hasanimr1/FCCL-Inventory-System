@@ -74,9 +74,11 @@ public class VendorsController : ControllerBase
             return BadRequest(new { error = "Vendor name is required." });
         }
 
-        if (string.IsNullOrWhiteSpace(vendor.ContactPhone) || !vendor.ContactPhone.All(char.IsDigit) || vendor.ContactPhone.Length < 10)
+        var phoneDigits = new string((vendor.ContactPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+        var hasValidChars = (vendor.ContactPhone ?? string.Empty).All(c => char.IsDigit(c) || c == '+' || c == '-' || c == ' ' || c == '(' || c == ')');
+        if (string.IsNullOrWhiteSpace(vendor.ContactPhone) || !hasValidChars || phoneDigits.Length < 7 || phoneDigits.Length > 15)
         {
-            return BadRequest(new { error = "Valid Contact Phone is required. Format: +923001234567" });
+            return BadRequest(new { error = "Please enter a valid contact phone number (7–15 digits, e.g. +92 300 1234567 or 051-111-222-333)." });
         }
 
         if (string.IsNullOrWhiteSpace(vendor.Code))

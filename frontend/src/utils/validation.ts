@@ -1,4 +1,5 @@
-export const phoneRegex = /^(\+92|0)?\s?3\d{2}\s?\d{3}\s?\d{4}$/;
+// Flexible phone validation: allows +, spaces, dashes, parentheses; checks 7–15 digits
+export const phoneRegex = /^(?=(?:.*\d){7,15}$)[+\d\s\-()]+$/;
 export const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const validateField = (value: string, rules: { required?: boolean, regex?: RegExp, min?: number, max?: number }): string | null => {

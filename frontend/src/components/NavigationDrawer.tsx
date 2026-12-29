@@ -28,7 +28,6 @@ interface NavigationDrawerProps {
   onClose: () => void;
   activeTab: string;
   onSelectTab: (tabId: string) => void;
-  onOpenScannerModal: () => void;
   selectedPlant: PlantId | 'all';
   totalDevicesCount: number;
   onlineDevicesCount: number;
@@ -43,7 +42,6 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
   onClose,
   activeTab,
   onSelectTab,
-  onOpenScannerModal,
   selectedPlant,
   totalDevicesCount,
   onlineDevicesCount,
@@ -103,12 +101,6 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
       name: 'Server Racks',
       subtitle: '42U/48U datacenter elevation & layout',
       icon: Layers,
-    },
-    {
-      id: 'telemetry',
-      name: 'Live Telemetry & Changes',
-      subtitle: 'Device heartbeats & hardware mutation events',
-      icon: Activity,
     },
     {
       id: 'workorders',
@@ -418,18 +410,6 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
                 <span>+ Employee (F-07)</span>
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenScannerModal();
-              }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
-            >
-              <QrCode className="w-4 h-4" />
-              <span>Launch QR Scanner Walkthrough</span>
-            </button>
           </div>
         </div>
       </aside>

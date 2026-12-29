@@ -42,13 +42,13 @@ interface AdminUsersViewProps {
   currentUsername: string;
 }
 
-const ROLE_OPTIONS = ['System Admin', 'Admin', 'Employee', 'Auditor', 'Operator', 'Procurement Officer'];
+const ROLE_OPTIONS = ['Admin', 'Employee', 'Auditor'];
 
 export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   currentRole,
   currentUsername,
 }) => {
-  const isSystemAdmin = currentRole === 'System Admin' || currentRole === 'Admin';
+  const isSystemAdmin = currentRole === 'Admin' || currentRole === 'System Admin';
 
   const [users, setUsers] = useState<ManagedUserRecord[]>([]);
   const [page, setPage] = useState(1);
@@ -163,7 +163,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       }
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
-        setPermissionsError(err instanceof Error ? err.message : 'Failed to load endpoint permissions.');
+        setPermissionsError(err instanceof Error ? err.message : 'Failed to load permissions.');
       }
     } finally {
       if (!signal?.aborted) setIsLoadingPermissions(false);
@@ -200,9 +200,10 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     try {
       const updated = await toggleUserEndpointPermissionApi(user.id, endpointKey, nextAllowed);
       setPermissionUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+      const sectionLabel = permissionCatalog.find((ep) => ep.key === endpointKey)?.label || endpointKey;
       setBanner({
         type: 'success',
-        text: `${nextAllowed ? 'Allowed' : 'Revoked'} "${endpointKey}" access for ${user.fullName} (${user.username}).`,
+        text: `${nextAllowed ? 'Allowed' : 'Removed'} ${sectionLabel} access for ${user.fullName}.`,
       });
     } catch (err) {
       // Roll back
@@ -221,7 +222,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       );
       setBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to update endpoint permission.',
+        text: err instanceof Error ? err.message : 'Failed to update access.',
       });
     } finally {
       setTogglingKey(null);
@@ -241,7 +242,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       setPermissionUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
       setBanner({
         type: 'success',
-        text: `${allowAll ? 'Granted all' : 'Revoked all'} inventory endpoint permissions for ${user.fullName} (${user.username}).`,
+        text: `${allowAll ? 'Allowed all' : 'Removed all'} access for ${user.fullName}.`,
       });
     } catch (err) {
       setBanner({
@@ -558,7 +559,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           }`}
         >
           <Lock className="w-3.5 h-3.5" />
-          <span>Endpoint Access Control</span>
+          <span>User Access</span>
         </button>
       </div>
 
@@ -566,9 +567,9 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
           <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Per-User Inventory Endpoint Permissions</h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Toggle access to each inventory API endpoint for each user. Changes apply immediately. System Admin and Admin accounts always retain full access.
+              <h2 className="text-sm font-bold text-slate-900">User Access</h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Choose which sections each user can access. Admins always have full access.
               </p>
             </div>
             <button
@@ -594,14 +595,12 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                   {permissionCatalog.map((ep) => (
                     <th
                       key={ep.key}
-                      title={`${ep.route} — ${ep.description}`}
                       className="py-3 px-2.5 text-center whitespace-nowrap"
                     >
                       <div className="text-[11px] font-bold text-slate-800">{ep.label}</div>
-                      <div className="text-[10px] font-mono font-normal text-slate-400">{ep.route}</div>
                     </th>
                   ))}
-                  <th className="py-3 px-4 text-right whitespace-nowrap">Quick Actions</th>
+                  <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -609,7 +608,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                   <tr>
                     <td colSpan={permissionCatalog.length + 2} className="py-10 text-center text-slate-500">
                       <Loader2 className="w-5 h-5 animate-spin inline mr-2 text-[#0c4228]" />
-                      Loading endpoint permissions...
+                      Loading permissions...
                     </td>
                   </tr>
                 ) : permissionUsers.length === 0 ? (
@@ -621,7 +620,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                 ) : (
                   permissionUsers.map((u) => {
                     const isAdminAccount =
-                      !!u.isAdmin || u.role === 'System Admin' || u.role === 'Admin';
+                      !!u.isAdmin || u.role === 'Admin';
                     const isBulkBusy = togglingKey === `${u.id}:__all__`;
                     return (
                       <tr key={u.id} className="hover:bg-slate-50/70">
@@ -647,8 +646,8 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                                 aria-label={`${ep.label} access for ${u.fullName}`}
                                 title={
                                   isAdminAccount
-                                    ? 'Admin accounts always have full access'
-                                    : `${allowed ? 'Revoke' : 'Allow'} ${ep.label} (${ep.route})`
+                                    ? 'Admins always have full access'
+                                    : `${allowed ? 'Remove' : 'Allow'} ${ep.label}`
                                 }
                                 disabled={isAdminAccount || isBusy}
                                 onClick={() => handleToggleEndpoint(u, ep.key, !allowed)}
@@ -1030,10 +1029,12 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
               onChange={(e) => setFormPlantId(e.target.value)}
               className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white"
             >
-              <option value="plant-1">Plant 1 — Hattar</option>
-              <option value="plant-2">Plant 2 — Wah</option>
-              <option value="plant-3">Plant 3 — Dera Ghazi Khan</option>
-              <option value="plant-4">Plant 4 — Nizampur</option>
+              <option value="plant-1">Jhang Batar</option>
+              <option value="plant-2">Nizampur</option>
+              <option value="plant-3">Wah Cantt</option>
+              <option value="plant-4">DG Khan</option>
+              <option value="plant-5">Hattar</option>
+              <option value="head-office">Head Office (Fauji Towers)</option>
             </select>
           </div>
 

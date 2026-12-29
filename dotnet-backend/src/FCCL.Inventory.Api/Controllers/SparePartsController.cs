@@ -85,16 +85,14 @@ public class SparePartsController : ControllerBase
         }
         part.SKU = part.SKU.Trim();
         part.Name = part.Name.Trim();
-        if (part.ReorderPoint <= 0)
-        {
-            part.ReorderPoint = Math.Max(part.MinimumThreshold + 2, 5);
-        }
-        if (part.LeadTimeDays <= 0)
-        {
-            part.LeadTimeDays = 5;
-        }
         part.LastRestocked ??= DateTime.UtcNow;
         part.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, part.PlantId);
+
+        if (!string.IsNullOrWhiteSpace(part.Vendor) && int.TryParse(part.Vendor, out int vId))
+        {
+            var ven = await _db.Vendors.FindAsync(vId);
+            if (ven != null) part.Vendor = ven.Name;
+        }
 
         if (await _db.SpareParts.AnyAsync(s => s.SKU == part.SKU && s.PlantId == part.PlantId))
         {
@@ -229,13 +227,9 @@ public class SparePartsController : ControllerBase
             existingPart.Vendor = updatedPart.Vendor;
         existingPart.CurrentQuantity = updatedPart.CurrentQuantity;
         existingPart.MinimumThreshold = updatedPart.MinimumThreshold;
-        if (updatedPart.ReorderPoint > 0)
-            existingPart.ReorderPoint = updatedPart.ReorderPoint;
         existingPart.UnitPrice = updatedPart.UnitPrice;
-        if (updatedPart.LeadTimeDays > 0)
-            existingPart.LeadTimeDays = updatedPart.LeadTimeDays;
-        if (!string.IsNullOrWhiteSpace(updatedPart.ShelfLocation))
-            existingPart.ShelfLocation = updatedPart.ShelfLocation.Trim();
+        if (!string.IsNullOrWhiteSpace(updatedPart.Location))
+            existingPart.Location = updatedPart.Location.Trim();
 
         await _db.SaveChangesAsync();
 

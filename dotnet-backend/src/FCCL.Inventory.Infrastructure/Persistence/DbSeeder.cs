@@ -12,8 +12,8 @@ public static class DbSeeder
         await context.Database.EnsureCreatedAsync();
         await EnsureUserSchemaUpToDateAsync(context);
 
-        // Seed Roles
-        string[] roles = ["System Admin", "Admin", "Employee", "Auditor", "Operator", "Procurement Officer", "User"];
+        // Seed only the 3 project roles: Admin, Employee, Auditor
+        string[] roles = ["Admin", "Employee", "Auditor"];
         foreach (var roleName in roles)
         {
             if (!await roleManager.RoleExistsAsync(roleName))
@@ -23,12 +23,12 @@ public static class DbSeeder
         // Seed Plants
         if (!await context.Plants.AnyAsync())
         {
-            var plant = new Plant { Id = Guid.NewGuid(), Name = "Main Facility", Code = "MAIN", Location = "Sector 1" };
+            var plant = new Plant { Id = Guid.NewGuid(), Name = "Jhang Batar", Code = "FCCL-JBT", Location = "Jhang Batar" };
             context.Plants.Add(plant);
             await context.SaveChangesAsync();
         }
 
-        // Seed Default System Admin User (User ID: FCCL-0001, Initial PIN: 123456)
+        // Seed Default Admin User (User ID: FCCL-0001, Initial PIN: 123456)
         var existingAdmin = await userManager.FindByNameAsync("FCCL-0001")
             ?? await userManager.FindByNameAsync("admin@fccl.com");
 
@@ -49,7 +49,6 @@ public static class DbSeeder
                 IsActive = true
             };
             await userManager.CreateAsync(admin);
-            await userManager.AddToRoleAsync(admin, "System Admin");
             await userManager.AddToRoleAsync(admin, "Admin");
         }
         else
@@ -67,8 +66,26 @@ public static class DbSeeder
             if (string.IsNullOrWhiteSpace(existingAdmin.Designation))
                 existingAdmin.Designation = "Enterprise IT & Security Lead";
             await userManager.UpdateAsync(existingAdmin);
-            if (!await userManager.IsInRoleAsync(existingAdmin, "System Admin"))
-                await userManager.AddToRoleAsync(existingAdmin, "System Admin");
+            if (!await userManager.IsInRoleAsync(existingAdmin, "Admin"))
+                await userManager.AddToRoleAsync(existingAdmin, "Admin");
+        }
+
+        // Migrate any remaining "System Admin" users to "Admin" and remove obsolete roles
+        string[] obsoleteRoles = ["System Admin", "Operator", "Procurement Officer", "User"];
+        foreach (var oldRole in obsoleteRoles)
+        {
+            if (!await roleManager.RoleExistsAsync(oldRole)) continue;
+            var usersInOld = await userManager.GetUsersInRoleAsync(oldRole);
+            foreach (var u in usersInOld)
+            {
+                if (oldRole == "System Admin" && !await userManager.IsInRoleAsync(u, "Admin"))
+                    await userManager.AddToRoleAsync(u, "Admin");
+                else if (oldRole != "System Admin" && (await userManager.GetRolesAsync(u)).Count <= 1)
+                    await userManager.AddToRoleAsync(u, "Employee");
+                await userManager.RemoveFromRoleAsync(u, oldRole);
+            }
+            var roleEntity = await roleManager.FindByNameAsync(oldRole);
+            if (roleEntity != null) await roleManager.DeleteAsync(roleEntity);
         }
     }
 
@@ -94,37 +111,6 @@ public static class DbSeeder
                 `MaxWeightKg` decimal(10,2) NOT NULL,
                 `Direction` longtext NOT NULL,
                 PRIMARY KEY (`Id`)
-            ) CHARACTER SET=utf8mb4;",
-            @"CREATE TABLE IF NOT EXISTS `AuditFindings` (
-                `Id` int NOT NULL AUTO_INCREMENT,
-                `SessionId` longtext NOT NULL,
-                `AssetTag` longtext NOT NULL,
-                `PlantId` char(36) COLLATE ascii_general_ci NOT NULL,
-                `ExpectedLocation` longtext NOT NULL,
-                `ScannedLocation` longtext NOT NULL,
-                `ExpectedStatus` longtext NOT NULL,
-                `ScannedStatus` longtext NOT NULL,
-                `DiscrepancyType` longtext NOT NULL,
-                `ResolutionStatus` longtext NOT NULL,
-                `ScannedAt` datetime(6) NOT NULL,
-                `Notes` longtext NULL,
-                PRIMARY KEY (`Id`)
-            ) CHARACTER SET=utf8mb4;",
-            @"CREATE TABLE IF NOT EXISTS `ChangeEvents` (
-                `Id` int NOT NULL AUTO_INCREMENT,
-                `AssetId` int NULL,
-                `AssetTag` longtext NOT NULL,
-                `PlantId` char(36) COLLATE ascii_general_ci NOT NULL,
-                `TimestampUtc` datetime(6) NOT NULL,
-                `FieldChanged` longtext NOT NULL,
-                `OldValue` longtext NOT NULL,
-                `NewValue` longtext NOT NULL,
-                `MatchedWorkOrderId` int NULL,
-                `IsAuthorized` tinyint(1) NOT NULL,
-                `Status` longtext NOT NULL,
-                `TechnicianAttributed` longtext NULL,
-                `Notes` longtext NULL,
-                PRIMARY KEY (`Id`)
             ) CHARACTER SET=utf8mb4;"
         };
 
@@ -139,7 +125,6 @@ public static class DbSeeder
         {
             ("AspNetUsers", "Designation", "VARCHAR(256) NOT NULL DEFAULT ''"),
             ("AspNetUsers", "PinSalt", "VARCHAR(128) NOT NULL DEFAULT ''"),
-            ("AspNetUsers", "PinDigitHashesJson", "TEXT NOT NULL"),
             ("AspNetUsers", "PinDigitHashes", "TEXT NOT NULL"),
             ("AspNetUsers", "EndpointPermissionsJson", "TEXT NOT NULL"),
             ("AspNetUsers", "IsLoggedIn", "TINYINT(1) NOT NULL DEFAULT 0"),
@@ -150,8 +135,10 @@ public static class DbSeeder
             ("Assets", "RackUnitHeight", "DOUBLE NULL"),
             ("Assets", "RackFace", "VARCHAR(32) NULL"),
             ("SpareParts", "LastRestocked", "DATETIME(6) NULL"),
-            ("SpareParts", "LeadTimeDays", "INT NOT NULL DEFAULT 7"),
-            ("SpareParts", "ReorderPoint", "INT NOT NULL DEFAULT 0")
+            ("SpareParts", "Location", "VARCHAR(256) NOT NULL DEFAULT ''"),
+            ("PurchaseRequests", "Department", "VARCHAR(256) NOT NULL DEFAULT ''"),
+            ("PurchaseRequests", "Justification", "TEXT NOT NULL"),
+            ("WorkOrders", "PlannedChangesJson", "TEXT NULL")
         };
 
         foreach (var (table, name, definition) in columns)

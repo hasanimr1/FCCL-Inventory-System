@@ -269,7 +269,7 @@ public static class DbInitializer
                 CurrentQuantity = 14,
                 MinimumThreshold = 4,
                 UnitPrice = 18500m,
-                ShelfLocation = "Aisle 3, Bin R-12"
+                Location = "Aisle 3, Bin R-12"
             },
             new SparePart
             {
@@ -282,7 +282,7 @@ public static class DbInitializer
                 CurrentQuantity = 8,
                 MinimumThreshold = 3,
                 UnitPrice = 68000m,
-                ShelfLocation = "Aisle 2, Bin S-05"
+                Location = "Aisle 2, Bin S-05"
             },
             new SparePart
             {
@@ -295,7 +295,7 @@ public static class DbInitializer
                 CurrentQuantity = 22,
                 MinimumThreshold = 6,
                 UnitPrice = 24500m,
-                ShelfLocation = "Aisle 1, Bin N-02"
+                Location = "Aisle 1, Bin N-02"
             }
         };
         context.SpareParts.AddRange(spareParts);

@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("FCCL.Inventory.Domain")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5cf6e16df069e2d0305959cac2592b79045373fe")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+5df1e63584df8241376927499ae226885411198e")]
 [assembly: System.Reflection.AssemblyProductAttribute("FCCL.Inventory.Domain")]
 [assembly: System.Reflection.AssemblyTitleAttribute("FCCL.Inventory.Domain")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

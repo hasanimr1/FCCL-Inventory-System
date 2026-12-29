@@ -18,11 +18,12 @@ interface ProfileViewProps {
 }
 
 const PLANT_LOCATIONS = [
-  { value: 'plant-1', label: 'Plant 1 — Hattar' },
-  { value: 'plant-2', label: 'Plant 2 — Wah' },
-  { value: 'plant-3', label: 'Plant 3 — Dera Ghazi Khan' },
-  { value: 'plant-4', label: 'Plant 4 — Nizampur' },
-  { value: 'Head Office — Rawalpindi', label: 'Head Office — Rawalpindi' },
+  { value: 'plant-1', label: 'Jhang Batar' },
+  { value: 'plant-2', label: 'Nizampur' },
+  { value: 'plant-3', label: 'Wah Cantt' },
+  { value: 'plant-4', label: 'DG Khan' },
+  { value: 'plant-5', label: 'Hattar' },
+  { value: 'head-office', label: 'Head Office (Fauji Towers)' },
 ];
 
 export const ProfileView: React.FC<ProfileViewProps> = ({

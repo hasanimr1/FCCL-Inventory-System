@@ -159,3 +159,21 @@ Get-ChildItem -Path "frontend\src" -Recurse -Filter "*.tsx" |
 | **`Program.cs` & `AuthController.cs`** | Added `security_stamp` claim and `OnTokenValidated` check for immediate JWT revocation on logout/deactivation/PIN reset. Required `Jwt:Key` (≥32 chars) outside Development. Fixed `change-pin` to never skip `CurrentPin` verification, enforce 3-attempt lockout, and issue a refreshed token. Removed unused `async` on `GenerateJwtToken`. |
 | **`AdminUsersView.tsx` & `apiService.ts`** | Added **Endpoint Access Control** tab in User Management with per-user, per-endpoint toggle switches (`role="switch"`), optimistic updates, and Allow All / Revoke All buttons. |
 | **`apiService.ts` & `authService.ts`** | Guarded offline mock-login fallback behind `import.meta.env.DEV`. Aligned `MAX_LOGIN_ATTEMPTS` to `3` to match the backend. |
+
+---
+
+## 8. Production Readiness, UI Cleanup & Schema Audit (Dec 29, 2026)
+
+### UI & Navigation Cleanup
+- **User Access matrix (`AdminUsersView.tsx`):** Removed all `/api/...` route paths from headers/tooltips, shortened text, and renamed labels to plain non-technical wording (**User Access**).
+- **Removed technical status banner (`App.tsx`):** Removed the dark *"Live .NET 9 Backend Connected • MySQL Persistence Active"* bar from the workspace header.
+- **Removed Live Telemetry & Changes:** Removed tab from `NavigationDrawer.tsx`, `rbac.ts`, and `App.tsx`, and deleted `LiveMonitoringBoard.tsx`.
+- **Removed Audit Scan buttons:** Removed from `DashboardOverview.tsx`, `NavigationDrawer.tsx`, and `App.tsx`, and deleted `PhysicalAuditScannerModal.tsx`.
+- **Updated plant & office locations:** Set all 6 sites consistently in `inventory.ts`, `mockInventoryData.ts`, `AdminUsersView.tsx`, and `ProfileView.tsx`: **Jhang Batar**, **Nizampur**, **Wah Cantt**, **DG Khan**, **Hattar**, and **Head Office (Fauji Towers)**.
+
+### Database Schema, Payload & Build Fixes
+- **Removed vulnerable redundant package:** Removed legacy `Microsoft.AspNetCore.Identity` `2.3.0` from `FCCL.Inventory.Domain.csproj` (`NU1903` cleared; `net9.0` `Microsoft.AspNetCore.App` provides Identity).
+- **Added missing schema migrations (`DbSeeder.cs`):** Added `PurchaseRequests.Department`, `PurchaseRequests.Justification`, and `WorkOrders.PlannedChangesJson`.
+- **Fixed missing frontend payloads (`apiService.ts`):** `createPRApi` now sends `department` and `justification`; `updateWorkOrderApi` now sends `plannedChangesJson`.
+- **Removed extra/duplicate DB columns:** Removed unused `ApplicationUser.PinDigitHashesJson` and `WorkOrder.AuditLogs`, added `[ForeignKey(nameof(PrId))]` on `PurchaseOrder.PurchaseRequest`, and dropped `aspnetusers.PinDigitHashesJson`, `auditlogs.WorkOrderId`, and `purchaseorders.PurchaseRequestId` from live MySQL `fccldb`.
+- **Production release:** Rebuilt `frontend/dist` and republished self-contained `win-x64` Release package into `fccl-release/` via `build-release.ps1`.

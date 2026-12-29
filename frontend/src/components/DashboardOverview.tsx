@@ -166,14 +166,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <ShoppingBag className="h-3.5 w-3.5" />
               <span>Create Purchase Request</span>
             </button>
-
-            <button
-              onClick={onOpenAuditScanner}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20 cursor-pointer"
-            >
-              <QrCode className="h-3.5 w-3.5 text-emerald-300" />
-              <span>Audit Scan</span>
-            </button>
           </div>
         </div>
       </section>

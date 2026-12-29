@@ -41,8 +41,8 @@ public sealed class RequireEndpointPermissionFilter : IAsyncAuthorizationFilter
             return;
         }
 
-        // System Admin and Admin always retain full access
-        if (principal.IsInRole("System Admin") || principal.IsInRole("Admin"))
+        // Admin always retains full access
+        if (principal.IsInRole("Admin"))
         {
             return;
         }
@@ -71,7 +71,7 @@ public sealed class RequireEndpointPermissionFilter : IAsyncAuthorizationFilter
         }
 
         var roles = await _userManager.GetRolesAsync(user);
-        if (roles.Contains("System Admin") || roles.Contains("Admin"))
+        if (roles.Contains("Admin"))
         {
             return;
         }
@@ -80,7 +80,7 @@ public sealed class RequireEndpointPermissionFilter : IAsyncAuthorizationFilter
         {
             context.Result = new ObjectResult(new
             {
-                error = $"Access denied. You do not have permission to access '{_endpointKey}'. Contact your System Admin.",
+                error = $"Access denied. You do not have permission to access '{_endpointKey}'. Contact your Admin.",
                 endpoint = _endpointKey
             })
             { StatusCode = StatusCodes.Status403Forbidden };

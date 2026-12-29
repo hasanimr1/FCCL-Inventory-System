@@ -44,8 +44,6 @@ public class WorkOrder : IPlantScoped
 
     // JSON column to store hardware spec changes: List<HardwareChange>
     public string? PlannedChangesJson { get; set; }
-
-    public ICollection<AuditLog> AuditLogs { get; set; } = new List<AuditLog>();
 }
 
 public class HardwareChange

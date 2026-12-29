@@ -1,5 +1,6 @@
 using FCCL.Inventory.Api.Authorization;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using FCCL.Inventory.Domain.Entities;
@@ -16,11 +17,16 @@ public class AuditTrailController : ControllerBase
 {
     private readonly IApplicationDbContext _db;
     private readonly ICurrentUser _currentUser;
+    private readonly UserManager<ApplicationUser> _userManager;
 
-    public AuditTrailController(IApplicationDbContext db, ICurrentUser currentUser)
+    public AuditTrailController(
+        IApplicationDbContext db,
+        ICurrentUser currentUser,
+        UserManager<ApplicationUser> userManager)
     {
         _db = db;
         _currentUser = currentUser;
+        _userManager = userManager;
     }
 
     [HttpGet]
@@ -75,9 +81,37 @@ public class AuditTrailController : ControllerBase
             .Take(pSize)
             .ToListAsync();
 
-        return Ok(new {
+        var allUsers = await _userManager.Users
+            .Select(u => new { u.Id, u.FullName, u.UserName })
+            .ToListAsync();
+        var userMap = allUsers.ToDictionary(u => u.Id, u =>
+            !string.IsNullOrWhiteSpace(u.FullName) ? $"{u.FullName} ({u.UserName})" : (u.UserName ?? u.Id));
+
+        var enriched = logs.Select(l => new
+        {
+            l.Id,
+            ActorId = l.ActorId,
+            Actor = userMap.TryGetValue(l.ActorId, out var displayName)
+                ? displayName
+                : (l.ActorId == "00000000-0000-0000-0000-000000000000" || string.IsNullOrWhiteSpace(l.ActorId)
+                    ? "System"
+                    : l.ActorId),
+            ActorRole = string.IsNullOrWhiteSpace(l.ActorRole) ? "System" : l.ActorRole,
+            Timestamp = DateTime.SpecifyKind(l.Timestamp, DateTimeKind.Utc).ToString("O"),
+            l.Action,
+            l.EntityType,
+            l.EntityId,
+            l.PlantId,
+            l.OldValue,
+            l.NewValue,
+            l.ChangeSummary,
+            l.IsSystemAction
+        }).ToList();
+
+        return Ok(new
+        {
             TotalCount = totalCount,
-            Logs = logs
+            Logs = enriched
         });
     }
 

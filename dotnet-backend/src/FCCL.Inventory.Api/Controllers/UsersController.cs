@@ -10,7 +10,7 @@ namespace FCCL.Inventory.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = "System Admin,Admin")]
+[Authorize(Roles = "Admin")]
 public class UsersController : ControllerBase
 {
     private readonly UserManager<ApplicationUser> _userManager;
@@ -33,13 +33,13 @@ public class UsersController : ControllerBase
     private async Task<JsonObject> SanitizeUserAsync(ApplicationUser u)
     {
         var roles = await _userManager.GetRolesAsync(u);
-        var primaryRole = roles.FirstOrDefault(r => r == "System Admin")
-            ?? roles.FirstOrDefault()
+        var primaryRole = roles.FirstOrDefault(r => r == "Admin")
+            ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
 
         bool isLocked = u.LockedUntil.HasValue && u.LockedUntil.Value > DateTime.UtcNow;
         bool isOnline = u.IsLoggedIn && (!u.LastActivityAt.HasValue || u.LastActivityAt.Value > DateTime.UtcNow.AddMinutes(-30));
-        bool isAdminRole = roles.Contains("System Admin") || roles.Contains("Admin");
+        bool isAdminRole = roles.Contains("Admin");
         var permsMap = isAdminRole
             ? EndpointPermissionCatalog.BuildAllAllowed()
             : EndpointPermissionCatalog.ParsePermissions(u.EndpointPermissionsJson);
@@ -367,9 +367,9 @@ public class UsersController : ControllerBase
         if (user == null) return NotFound();
 
         var roles = await _userManager.GetRolesAsync(user);
-        if (roles.Contains("System Admin") || roles.Contains("Admin"))
+        if (roles.Contains("Admin"))
         {
-            return BadRequest(new { error = "System Admin and Admin accounts always have full endpoint access." });
+            return BadRequest(new { error = "Admin accounts always have full access." });
         }
 
         var normalized = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -396,9 +396,9 @@ public class UsersController : ControllerBase
         if (user == null) return NotFound();
 
         var roles = await _userManager.GetRolesAsync(user);
-        if (roles.Contains("System Admin") || roles.Contains("Admin"))
+        if (roles.Contains("Admin"))
         {
-            return BadRequest(new { error = "System Admin and Admin accounts always have full endpoint access." });
+            return BadRequest(new { error = "Admin accounts always have full access." });
         }
 
         var perms = EndpointPermissionCatalog.ParsePermissions(user.EndpointPermissionsJson);

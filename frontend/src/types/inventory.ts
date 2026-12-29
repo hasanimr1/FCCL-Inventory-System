@@ -1,4 +1,4 @@
-export type PlantId = 'plant-1' | 'plant-2' | 'plant-3' | 'plant-4';
+export type PlantId = 'plant-1' | 'plant-2' | 'plant-3' | 'plant-4' | 'plant-5' | 'head-office';
 
 export interface Plant {
   id: PlantId;

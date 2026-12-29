@@ -192,42 +192,51 @@ public class ProcurementController : ControllerBase
             await _db.SaveChangesAsync();
         }
 
-        var po = new PurchaseOrder
+        try
         {
-            OrderNo = string.IsNullOrWhiteSpace(request.OrderNo)
-                ? $"PO-{DateTime.UtcNow.Year}-{Random.Shared.Next(100, 999)}"
-                : request.OrderNo,
-            PrId = pr.Id,
-            PurchaseRequest = pr,
-            PrNumber = pr.PrNumber,
-            VendorId = vendor.Id,
-            VendorName = string.IsNullOrWhiteSpace(request.VendorName) ? vendor.Name : request.VendorName,
-            IssuedBy = string.IsNullOrWhiteSpace(request.IssuedBy) ? "System Administrator" : request.IssuedBy,
-            IssuedAt = DateTime.UtcNow,
-            Status = "Started",
-            OrderStatus = "Started",
-            TotalPKR = request.TotalPKR > 0 ? request.TotalPKR : pr.TotalEstimatedCostPKR,
-            PlantId = pr.PlantId,
-            Items = pr.Items.Select(i => new PurchaseOrderItem
+            var po = new PurchaseOrder
             {
-                Description = i.Description,
-                Quantity = i.Quantity,
-                UnitCost = i.UnitCost,
-                Category = i.Category
-            }).ToList()
-        };
+                OrderNo = string.IsNullOrWhiteSpace(request.OrderNo)
+                    ? $"PO-{DateTime.UtcNow.Year}-{Random.Shared.Next(100, 999)}"
+                    : request.OrderNo,
+                PrId = pr.Id,
+                PrNumber = pr.PrNumber,
+                VendorId = vendor.Id,
+                VendorName = string.IsNullOrWhiteSpace(request.VendorName) ? vendor.Name : request.VendorName,
+                IssuedBy = string.IsNullOrWhiteSpace(request.IssuedBy) ? "Admin" : request.IssuedBy,
+                IssuedAt = DateTime.UtcNow,
+                Status = "Started",
+                OrderStatus = "Started",
+                TotalPKR = request.TotalPKR > 0 ? request.TotalPKR : pr.TotalEstimatedCostPKR,
+                PlantId = pr.PlantId,
+                Items = pr.Items.Select(i => new PurchaseOrderItem
+                {
+                    Description = i.Description,
+                    Quantity = i.Quantity,
+                    UnitCost = i.UnitCost,
+                    Category = i.Category
+                }).ToList()
+            };
 
-        _db.PurchaseOrders.Add(po);
-        pr.Status = "Converted to PO";
+            _db.PurchaseOrders.Add(po);
+            pr.Status = "Converted to PO";
 
-        await _db.SaveChangesAsync();
-        ControllerHelpers.QueueAuditLog(
-            _db, _currentUser,
-            "Created Purchase Order", "PurchaseOrder", po.Id, po.PlantId,
-            $"Created PO {po.OrderNo} from PR {pr.PrNumber}");
-        await _db.SaveChangesAsync();
+            await _db.SaveChangesAsync();
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Created Purchase Order", "PurchaseOrder", po.Id, po.PlantId,
+                $"Created PO {po.OrderNo} from PR {pr.PrNumber}");
+            await _db.SaveChangesAsync();
 
-        return CreatedAtAction(nameof(GetPurchaseOrders), new { id = po.Id }, po);
+            return CreatedAtAction(nameof(GetPurchaseOrders), new { id = po.Id }, po);
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, new
+            {
+                error = $"Failed to create purchase order: {ex.InnerException?.Message ?? ex.Message}"
+            });
+        }
     }
 
     [HttpPut("pos/{id}")]
@@ -269,29 +278,90 @@ public class ProcurementController : ControllerBase
         }
         if (po == null) return NotFound();
 
+        if (string.Equals(po.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+        {
+            return Ok(po);
+        }
+
         po.Status = "Completed";
         po.OrderStatus = "Completed";
+
+        var spareCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Spare Part", "Spare Parts", "Memory (RAM)", "Storage", "RAM", "SSD", "HDD",
+            "Power Supply", "PSU", "Network Module", "SFP", "Transceiver", "Cable", "Cables",
+            "Cooling Fan", "Battery", "Consumable", "Consumables", "Component", "Components"
+        };
 
         if (request?.SkipAutoInduct != true)
         {
             foreach (var item in po.Items)
             {
-                for (int i = 0; i < item.Quantity; i++)
+                var cat = string.IsNullOrWhiteSpace(item.Category) ? "Server" : item.Category.Trim();
+                bool isSpare = spareCategories.Contains(cat)
+                    || cat.Contains("spare", StringComparison.OrdinalIgnoreCase)
+                    || cat.Contains("ram", StringComparison.OrdinalIgnoreCase)
+                    || cat.Contains("memory", StringComparison.OrdinalIgnoreCase)
+                    || cat.Contains("storage", StringComparison.OrdinalIgnoreCase)
+                    || cat.Contains("cable", StringComparison.OrdinalIgnoreCase)
+                    || cat.Contains("battery", StringComparison.OrdinalIgnoreCase)
+                    || cat.Contains("fan", StringComparison.OrdinalIgnoreCase)
+                    || cat.Contains("psu", StringComparison.OrdinalIgnoreCase);
+
+                if (isSpare)
                 {
-                    _db.Assets.Add(new Asset
+                    var existingSpare = await _db.SpareParts
+                        .FirstOrDefaultAsync(s => s.PlantId == po.PlantId && s.Name == item.Description);
+                    if (existingSpare != null)
                     {
-                        AssetTag = $"AST-{DateTime.UtcNow.Year}-{Random.Shared.Next(10000, 99999)}",
-                        Model = item.Description,
-                        Type = string.IsNullOrWhiteSpace(item.Category) ? "Server" : item.Category,
-                        PlantId = po.PlantId,
-                        Status = AssetStatus.InStock,
-                        PurchaseDate = DateTime.UtcNow,
-                        PurchaseCost = item.UnitCost
-                    });
+                        existingSpare.CurrentQuantity += item.Quantity;
+                        existingSpare.LastRestocked = DateTime.UtcNow;
+                        existingSpare.UnitPrice = item.UnitCost > 0 ? item.UnitCost : existingSpare.UnitPrice;
+                        if (!string.IsNullOrWhiteSpace(po.VendorName))
+                            existingSpare.Vendor = po.VendorName;
+                    }
+                    else
+                    {
+                        _db.SpareParts.Add(new SparePart
+                        {
+                            SKU = $"SKU-{DateTime.UtcNow.Year}-{Random.Shared.Next(1000, 9999)}",
+                            Name = item.Description,
+                            Category = cat,
+                            PlantId = po.PlantId,
+                            Vendor = po.VendorName,
+                            CurrentQuantity = item.Quantity,
+                            MinimumThreshold = Math.Max(1, item.Quantity / 3),
+                            UnitPrice = item.UnitCost,
+                            Location = "Main Store",
+                            LastRestocked = DateTime.UtcNow
+                        });
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < item.Quantity; i++)
+                    {
+                        _db.Assets.Add(new Asset
+                        {
+                            AssetTag = $"AST-{DateTime.UtcNow.Year}-{Random.Shared.Next(10000, 99999)}",
+                            Model = item.Description,
+                            Type = cat,
+                            Vendor = po.VendorName,
+                            PlantId = po.PlantId,
+                            Status = AssetStatus.InStock,
+                            PurchaseDate = DateTime.UtcNow,
+                            PurchaseCost = item.UnitCost
+                        });
+                    }
                 }
             }
         }
 
+        await _db.SaveChangesAsync();
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Completed Purchase Order", "PurchaseOrder", po.Id, po.PlantId,
+            $"Completed PO {po.OrderNo} and routed items to inventory");
         await _db.SaveChangesAsync();
         return Ok(po);
     }

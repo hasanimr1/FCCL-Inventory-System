@@ -77,13 +77,13 @@ export interface BackendStatus {
  */
 export async function checkBackendHealth(): Promise<BackendStatus> {
   try {
-    const res = await fetch(`${API_BASE}/assets`, { method: 'GET', headers: getAuthHeaders() });
-    if (res.ok) {
+    const res = await fetch(`${API_BASE}/auth/me`, { method: 'GET', headers: getAuthHeaders() });
+    if (res.ok || res.status === 401 || res.status === 403) {
       return {
         connected: true,
         dotnetBackend: true,
         mockBackend: false,
-        message: 'Connected to .NET 9 Core Engine • MySQL Persistence Active',
+        message: 'Connected to backend API',
       };
     }
   } catch {
@@ -272,7 +272,7 @@ function mapBackendWorkOrder(wo: any): WorkOrder {
 function mapBackendStockItem(item: any): StockItem {
   const currentStock = item.currentStock ?? item.currentQuantity ?? 0;
   const minThreshold = item.minThreshold ?? item.minimumThreshold ?? 3;
-  const reorderPoint = item.reorderPoint ?? Math.max(minThreshold + 2, 5);
+  const reorderPoint = minThreshold + 2;
   const status =
     currentStock <= minThreshold
       ? 'Critical Reorder'
@@ -286,14 +286,14 @@ function mapBackendStockItem(item: any): StockItem {
     name: item.name || '',
     category: item.category || 'Hardware & Networking',
     plantId: 'plant-1',
-    vendorId: item.vendorId || item.vendor || 'ven-1',
+    vendorId: item.vendorId || item.vendor || '',
     currentStock,
     minThreshold,
     reorderPoint,
     unitPricePKR: item.unitPricePKR ?? item.unitPrice ?? 0,
-    leadTimeDays: item.leadTimeDays ?? item.leadTime ?? 5,
+    leadTimeDays: 0,
     status: item.status || status,
-    shelfLocation: item.shelfLocation || 'Bay A-01',
+    shelfLocation: item.location || item.shelfLocation || 'Main Store',
     lastRestocked: item.lastRestocked
       ? String(item.lastRestocked).split('T')[0]
       : new Date().toISOString().split('T')[0],
@@ -454,10 +454,11 @@ export async function fetchAssetsFromApi(): Promise<Asset[]> {
       const list = Array.isArray(data) ? data : (Array.isArray(data?.assets) ? data.assets : []);
       return list.map(mapBackendAsset);
     }
+    if (res.status === 401 || res.status === 403) return [];
   } catch (err) {
-    console.info('[apiService] Assets endpoint offline, using local mock data fallback.', err);
+    console.info('[apiService] Assets endpoint offline.', err);
   }
-  return INITIAL_ASSETS;
+  return import.meta.env.DEV ? INITIAL_ASSETS : [];
 }
 
 /**
@@ -540,10 +541,11 @@ export async function fetchWorkOrdersFromApi(): Promise<WorkOrder[]> {
       const list = Array.isArray(data) ? data : (Array.isArray(data?.workOrders) ? data.workOrders : []);
       return list.map(mapBackendWorkOrder);
     }
+    if (res.status === 401 || res.status === 403) return [];
   } catch (err) {
-    console.info('[apiService] WorkOrders endpoint offline, using local mock data fallback.', err);
+    console.info('[apiService] WorkOrders endpoint offline.', err);
   }
-  return INITIAL_WORK_ORDERS;
+  return import.meta.env.DEV ? INITIAL_WORK_ORDERS : [];
 }
 
 /**
@@ -586,10 +588,11 @@ export async function fetchPurchaseRequestsFromApi(): Promise<PurchaseRequest[]>
       const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseRequests) ? data.purchaseRequests : []);
       return list.map(mapBackendPR);
     }
+    if (res.status === 401 || res.status === 403) return [];
   } catch (err) {
-    console.info('[apiService] PR endpoint offline, using local mock data fallback.', err);
+    console.info('[apiService] PR endpoint offline.', err);
   }
-  return INITIAL_PURCHASE_REQUESTS;
+  return import.meta.env.DEV ? INITIAL_PURCHASE_REQUESTS : [];
 }
 
 /**
@@ -599,6 +602,8 @@ export async function createPRApi(pr: PurchaseRequest): Promise<PurchaseRequest>
   const payload = {
     prNumber: pr.prNumber || '',
     title: pr.title || 'Purchase Request',
+    department: pr.department || 'IT Infrastructure',
+    justification: pr.justification || '',
     status: pr.status || 'Pending Approval',
     targetVendorId: pr.targetVendorId || null,
     totalEstimatedCostPKR: pr.totalEstimatedCostPKR ?? 0,
@@ -648,10 +653,11 @@ export async function fetchPurchaseOrdersFromApi(): Promise<PurchaseOrder[]> {
       const list = Array.isArray(data) ? data : (Array.isArray(data?.purchaseOrders) ? data.purchaseOrders : []);
       return list.map(mapBackendPO);
     }
+    if (res.status === 401 || res.status === 403) return [];
   } catch (err) {
-    console.info('[apiService] PO endpoint offline, using local mock data fallback.', err);
+    console.info('[apiService] PO endpoint offline.', err);
   }
-  return INITIAL_PURCHASE_ORDERS;
+  return import.meta.env.DEV ? INITIAL_PURCHASE_ORDERS : [];
 }
 
 /**
@@ -706,10 +712,11 @@ export async function fetchStockItemsFromApi(): Promise<StockItem[]> {
       const list = Array.isArray(data) ? data : (Array.isArray(data?.spareParts) ? data.spareParts : []);
       return list.map(mapBackendStockItem);
     }
+    if (res.status === 401 || res.status === 403) return [];
   } catch (err) {
-    console.info('[apiService] SpareParts endpoint offline, using local mock data fallback.', err);
+    console.info('[apiService] SpareParts endpoint offline.', err);
   }
-  return INITIAL_STOCK_ITEMS;
+  return import.meta.env.DEV ? INITIAL_STOCK_ITEMS : [];
 }
 
 /**
@@ -724,10 +731,8 @@ export async function createStockItemApi(item: Omit<StockItem, 'id' | 'status' |
     vendor: item.vendorId || null,
     currentQuantity: item.currentStock ?? 0,
     minimumThreshold: item.minThreshold ?? 0,
-    reorderPoint: item.reorderPoint ?? 5,
     unitPrice: item.unitPricePKR ?? 0,
-    leadTimeDays: item.leadTimeDays ?? 5,
-    shelfLocation: item.shelfLocation || 'Bay A-01',
+    location: item.shelfLocation || 'Main Store',
   };
 
   const res = await fetch(`${API_BASE}/spare-parts`, {
@@ -793,10 +798,11 @@ export async function fetchVendorsFromApi(): Promise<Vendor[]> {
       const list = Array.isArray(data) ? data : (Array.isArray(data?.vendors) ? data.vendors : []);
       return list.map(mapBackendVendor);
     }
+    if (res.status === 401 || res.status === 403) return [];
   } catch (err) {
-    console.info('[apiService] Vendors endpoint offline, using fallback.', err);
+    console.info('[apiService] Vendors endpoint offline.', err);
   }
-  return INITIAL_VENDORS;
+  return import.meta.env.DEV ? INITIAL_VENDORS : [];
 }
 
 /**
@@ -1280,6 +1286,7 @@ export async function updateWorkOrderApi(id: string, updatedFields: Partial<Work
     workPerformed: updatedFields.workPerformed || null,
     partsUsed: updatedFields.partsUsed ? JSON.stringify(updatedFields.partsUsed) : null,
     cost: updatedFields.costPKR ?? 0,
+    plannedChangesJson: updatedFields.plannedChangesJson ?? null,
   };
 
   const res = await fetch(`${API_BASE}/workorders/${encodeURIComponent(id)}`, {
@@ -1358,19 +1365,23 @@ export async function fetchAuditLogsFromApi(
     if (res.ok) {
       const data = await res.json();
       const list = Array.isArray(data) ? data : (Array.isArray(data?.logs) ? data.logs : []);
-      return list.map((l: any, idx: number) => ({
-        id: String(l.id),
-        sequence: idx + 1,
-        timestampUtc: l.timestamp || l.timestampUtc || new Date().toISOString(),
-        actor: l.actor || l.actorId || 'system',
-        actorRole: l.actorRole || 'System',
-        action: l.action || '',
-        entityType: l.entityType || 'Asset',
-        entityId: String(l.entityId ?? ''),
-        previousHash: '0x0',
-        recordHash: `0x${String(l.id ?? idx).padStart(8, '0')}`,
-        changesSummary: l.changesSummary || l.changeSummary || '',
-      }));
+      return list.map((l: any, idx: number) => {
+        const rawTs = l.timestamp || l.timestampUtc || new Date().toISOString();
+        const utcTs = /Z|[+-]\d{2}:?\d{2}$/i.test(rawTs) ? rawTs : `${rawTs}Z`;
+        return {
+          id: String(l.id),
+          sequence: l.id ?? idx + 1,
+          timestampUtc: utcTs,
+          actor: l.actor || l.actorId || 'System',
+          actorRole: l.actorRole || 'System',
+          action: l.action || '',
+          entityType: l.entityType || 'System',
+          entityId: String(l.entityId ?? ''),
+          previousHash: '',
+          recordHash: '',
+          changesSummary: l.changesSummary || l.changeSummary || '',
+        };
+      });
     }
   } catch (err) {
     if ((err as Error)?.name !== 'AbortError') {

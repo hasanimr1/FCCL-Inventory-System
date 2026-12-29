@@ -55,9 +55,7 @@ import { RackVisualizerView } from './components/RackVisualizerView.tsx';
 import { WorkOrdersView } from './components/WorkOrdersView.tsx';
 import { AuditTrailView } from './components/AuditTrailView.tsx';
 import { AdminUsersView } from './components/AdminUsersView.tsx';
-import { LiveMonitoringBoard } from './components/LiveMonitoringBoard.tsx';
 import { ProfileView } from './components/ProfileView.tsx';
-import { PhysicalAuditScannerModal } from './components/PhysicalAuditScannerModal.tsx';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import {
   fetchAssetsFromApi,
@@ -261,7 +259,6 @@ export default function App() {
   const [isStreaming, setIsStreaming] = useState(true);
   const [liveHeartbeatCount, setLiveHeartbeatCount] = useState(148);
   const [pktTime, setPktTime] = useState('');
-  const [isAuditScannerOpen, setIsAuditScannerOpen] = useState(false);
   const [selectedVendorForDetail, setSelectedVendorForDetail] = useState<string | undefined>(undefined);
   const [backendStatus, setBackendStatus] = useState<BackendStatus | null>(null);
 
@@ -1215,7 +1212,6 @@ export default function App() {
         onClose={() => setIsDrawerOpen(false)}
         activeTab={activeTab}
         onSelectTab={navigateTo}
-        onOpenScannerModal={() => setIsAuditScannerOpen(true)}
         onOpenItemCategory={() => setIsGlobalCategoryModalOpen(true)}
         onOpenAddEmployee={() => setIsGlobalEmployeeModalOpen(true)}
         selectedPlant={selectedPlant}
@@ -1227,29 +1223,6 @@ export default function App() {
 
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        {/* Backend Connectivity Status Bar */}
-        <div className="mb-4 flex flex-wrap items-center justify-between bg-slate-900 border border-slate-800 text-slate-300 text-xs px-4 py-2.5 rounded-lg shadow-sm gap-2">
-          <div className="flex items-center space-x-2.5">
-            <span className={`w-2 h-2 rounded-full ${backendStatus?.connected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
-            <span className="font-semibold text-slate-200">
-              {backendStatus?.connected ? 'Live .NET 9 Backend Connected' : 'Offline In-Memory Mode'}
-            </span>
-            <span className="text-slate-500">•</span>
-            <span className="text-slate-400">
-              {backendStatus?.connected
-                ? '.NET 9 Engine • MySQL Persistence Active'
-                : 'Local mock fallback active'}
-            </span>
-          </div>
-          <div className="flex items-center space-x-3 text-slate-400 font-mono text-[11px]">
-            <span>Assets: <strong className="text-slate-200 font-bold">{assets.length}</strong></span>
-            <span>•</span>
-            <span>Work Orders: <strong className="text-slate-200 font-bold">{workOrders.length}</strong></span>
-            <span>•</span>
-            <span>Spares: <strong className="text-slate-200 font-bold">{stockItems.length}</strong></span>
-          </div>
-        </div>
-
         {/* RBAC Access Denied Fallback */}
         {!isTabAllowed ? (
           <div className="bg-white rounded-2xl border border-red-200 p-8 shadow-sm text-center max-w-lg mx-auto my-12 space-y-4">
@@ -1286,7 +1259,7 @@ export default function App() {
                   selectedPlant={selectedPlant}
                   onPlantChange={setSelectedPlant}
                   onNavigate={navigateTo}
-                  onOpenAuditScanner={() => setIsAuditScannerOpen(true)}
+                  onOpenAuditScanner={() => {}}
                   onOpenNewAssetModal={() => navigateTo('assets')}
                   onApprovePR={handleApprovePR}
                 />
@@ -1458,23 +1431,6 @@ export default function App() {
               </div>
             )}
 
-            {visitedTabs.includes('telemetry') && (
-              <div className={activeTab === 'telemetry' ? '' : 'hidden'}>
-                <LiveMonitoringBoard
-                  assets={assets}
-                  plants={plants}
-                  changeEvents={changeEvents}
-                  workOrders={workOrders}
-                  selectedPlant={selectedPlant}
-                  onSimulateHeartbeat={handleSimulateHeartbeat}
-                  onSimulateDisconnect={handleSimulateDisconnect}
-                  onSimulateHardwareChange={handleSimulateHardwareChange}
-                  onUpdateChangeEvent={handleUpdateChangeEvent}
-                  onDeleteChangeEvent={handleDeleteChangeEvent}
-                />
-              </div>
-            )}
-
             {visitedTabs.includes('workorders') && (
               <div className={activeTab === 'workorders' ? '' : 'hidden'}>
                 <WorkOrdersView
@@ -1525,20 +1481,6 @@ export default function App() {
           </>
         )}
       </main>
-
-      {/* Mobile QR Audit Scanner Modal */}
-      <PhysicalAuditScannerModal
-        isOpen={isAuditScannerOpen}
-        onClose={() => setIsAuditScannerOpen(false)}
-        assets={assets}
-        plants={plants}
-        auditFindings={auditFindings}
-        onRecordFinding={handleRecordAuditFinding}
-        onVerifyAndCorrect={handleVerifyAndCorrectFinding}
-        onUpdateFindingStatus={handleUpdateAuditFindingStatus}
-        onDeleteFinding={handleDeleteAuditFinding}
-      />
-
 
       {/* Global Form F-02: Create Item Category Modal */}
       <CreateItemCategoryModal

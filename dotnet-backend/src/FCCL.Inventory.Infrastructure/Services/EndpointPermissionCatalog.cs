@@ -21,9 +21,7 @@ public static class EndpointPermissionCatalog
         new("vendors", "Vendors", "/api/vendors", "View, create, update, and delete supplier vendors."),
         new("employees", "Employees", "/api/employees", "View, create, and update employee records."),
         new("categories", "Categories", "/api/categories", "View, create, and update item categories."),
-        new("audit-logs", "Audit Trail", "/api/audit-logs", "Search, view, and append audit trail logs."),
-        new("audit-findings", "Audit Findings", "/api/audit-findings", "View, create, update, and delete physical audit findings."),
-        new("change-events", "Change Events", "/api/change-events", "View, create, update, and delete hardware change events.")
+        new("audit-logs", "Audit Trail", "/api/audit-logs", "Search, view, and append audit trail logs.")
     ];
 
     public static readonly IReadOnlySet<string> ValidKeys =

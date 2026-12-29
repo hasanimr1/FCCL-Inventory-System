@@ -96,7 +96,7 @@ export const AddVendorModal: React.FC<AddVendorModalProps> = ({
     if (!vendorContact.trim()) {
       errs.vendorContact = 'Contact Number is mandatory.';
     } else if (!phoneRegex.test(vendorContact.trim())) {
-      errs.vendorContact = 'Format: +92 300 1234567';
+      errs.vendorContact = 'Enter a valid phone number (7–15 digits, e.g. +92 300 1234567 or 051-111-222-333).';
     }
 
     if (vendorEmail.trim() && !emailRegex.test(vendorEmail.trim())) {
@@ -140,7 +140,7 @@ export const AddVendorModal: React.FC<AddVendorModalProps> = ({
           name: vendorName.trim(),
           category: existing?.category || 'Enterprise Hardware & Infrastructure',
           contactPerson: pointOfContact.trim(),
-          email: vendorEmail.trim() || 'info@vendor.com.pk',
+          email: vendorEmail.trim(),
           phone: vendorContact.trim(),
           address: vendorAddress.trim() || 'Industrial Blue Area, Islamabad, Pakistan',
           rating: existing?.rating ?? 4.5,

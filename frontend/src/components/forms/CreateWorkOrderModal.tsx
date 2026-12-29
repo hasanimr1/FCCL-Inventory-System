@@ -88,6 +88,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
   // Lookup & Audit Modals
   const [isWOLookupOpen, setIsWOLookupOpen] = useState(false);
   const [isCategoryLookupOpen, setIsCategoryLookupOpen] = useState(false);
+  const [isDeviceLookupOpen, setIsDeviceLookupOpen] = useState(false);
   const [isAuditOpen, setIsAuditOpen] = useState(false);
   const [auditTargetCode, setAuditTargetCode] = useState('');
 
@@ -421,21 +422,20 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Target Device</label>
-            <select
-              value={targetDeviceId}
-              onChange={(e) => setTargetDeviceId(e.target.value)}
-              disabled={!selectedCategory}
-              className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 text-slate-800 bg-white focus:outline-none focus:border-[#0c4228] disabled:bg-slate-100 disabled:text-slate-400"
+            <button
+              type="button"
+              onClick={() => setIsDeviceLookupOpen(true)}
+              className="w-full flex items-center justify-between text-xs border border-slate-300 rounded-lg px-3 py-2 text-left bg-white hover:border-[#0c4228] transition cursor-pointer"
             >
-              <option value="">
-                {!selectedCategory ? 'Select a category first' : 'Select target device...'}
-              </option>
-              {filteredAssets.map((asset) => (
-                <option key={asset.id} value={asset.id}>
-                  Device #{asset.deviceNumber || asset.assetTag} (SN: {asset.serialNumber})
-                </option>
-              ))}
-            </select>
+              <span className={targetDeviceId ? 'text-slate-900 font-semibold truncate' : 'text-slate-400'}>
+                {(() => {
+                  const chosen = assets.find((a) => a.id === targetDeviceId);
+                  if (!chosen) return selectedCategory ? `Select ${selectedCategory} device...` : 'Click to choose target device...';
+                  return `${chosen.model || chosen.assetTag} — ${chosen.category} (${chosen.serialNumber || chosen.assetTag})`;
+                })()}
+              </span>
+              <Search className="w-3.5 h-3.5 text-[#0c4228] shrink-0 ml-2" />
+            </button>
           </div>
         </div>
 
@@ -629,6 +629,34 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
             render: (c) => <span className="text-slate-600">{c.description}</span>,
           },
         ]}
+      />
+
+      {/* Target Device Lookup Modal (filterable by category) */}
+      <EntityLookupModal<Asset>
+        isOpen={isDeviceLookupOpen}
+        onClose={() => setIsDeviceLookupOpen(false)}
+        title={selectedCategory ? `Select Target Device — ${selectedCategory}` : 'Select Target Device'}
+        items={selectedCategory ? filteredAssets : assets}
+        getRowId={(a) => a.id}
+        searchPlaceholder="Search by category, model, serial number, or asset tag..."
+        searchFilter={(a, q) =>
+          (a.category || '').toLowerCase().includes(q) ||
+          (a.model || '').toLowerCase().includes(q) ||
+          (a.serialNumber || '').toLowerCase().includes(q) ||
+          (a.assetTag || '').toLowerCase().includes(q)
+        }
+        columns={[
+          { key: 'category', header: 'Category', render: (a) => <span className="font-semibold text-[#0c4228]">{a.category}</span> },
+          { key: 'model', header: 'Model / Name', render: (a) => a.model || a.assetTag },
+          { key: 'tag', header: 'Asset Tag', render: (a) => <span className="font-mono text-xs">{a.assetTag}</span> },
+          { key: 'sn', header: 'Serial Number', render: (a) => <span className="font-mono text-xs">{a.serialNumber || '—'}</span> },
+          { key: 'loc', header: 'Location', render: (a) => a.locationRoom || '—' },
+        ]}
+        onSelectRow={(a) => {
+          setSelectedCategory(a.category);
+          setTargetDeviceId(a.id);
+          setIsDeviceLookupOpen(false);
+        }}
       />
 
       {/* Work Order Audit Trail Modal */}

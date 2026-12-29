@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using FCCL.Inventory.Domain.Interfaces;
 
 namespace FCCL.Inventory.Domain.Entities;
@@ -7,6 +8,7 @@ public class PurchaseOrder : IPlantScoped
     public int Id { get; set; }
     public string OrderNo { get; set; } = string.Empty;
     public int PrId { get; set; }
+    [ForeignKey(nameof(PrId))]
     public PurchaseRequest? PurchaseRequest { get; set; }
     public string PrNumber { get; set; } = string.Empty;
     public int VendorId { get; set; }
