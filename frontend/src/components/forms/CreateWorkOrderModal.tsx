@@ -127,39 +127,38 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
   }, [itemCategories]);
 
   useEffect(() => {
-    if (selectedOrderCode) {
-      const order = unapprovedOrders.find(
-        (o) => o.workOrderNumber === selectedOrderCode || o.id === selectedOrderCode
-      );
-      if (order) {
-        setTitle(order.title);
-        setPriority(order.priority);
-        const asset = assets.find((a) => a.id === order.assetId || a.assetTag === order.assetTag);
-        if (asset) {
-          setSelectedCategory(asset.category);
-          setTargetDeviceId(asset.id);
-        }
-        setTechnician(order.technicianName || 'Muhammad Tariq');
-        const extractedCompany = order.notes?.includes('Company:')
-          ? order.notes.split('Company:')[1].split('.')[0].trim()
-          : 'Dell Technologies Pakistan';
-        setCompanyName(extractedCompany || 'Dell Technologies Pakistan');
-        setInstructions(order.workPerformed || order.notes || '');
-        // Parse plannedChangesJson if present
-        if (order.plannedChangesJson) {
-          try {
-            setHardwareChanges(JSON.parse(order.plannedChangesJson));
-          } catch (e) {
-            console.error('Failed to parse plannedChangesJson', e);
-          }
-        } else {
-          setHardwareChanges([]);
-        }
-        setIsEditMode(true);
-      }
-    } else {
+    if (!selectedOrderCode) {
       setIsEditMode(false);
-      setHardwareChanges([]);
+      return;
+    }
+    const order = unapprovedOrders.find(
+      (o) => o.workOrderNumber === selectedOrderCode || o.id === selectedOrderCode
+    );
+    if (order) {
+      setTitle(order.title);
+      setPriority(order.priority);
+      const asset = assets.find((a) => a.id === order.assetId || a.assetTag === order.assetTag);
+      if (asset) {
+        setSelectedCategory(asset.category);
+        setTargetDeviceId(asset.id);
+      }
+      setTechnician(order.technicianName || 'Muhammad Tariq');
+      const extractedCompany = order.notes?.includes('Company:')
+        ? order.notes.split('Company:')[1].split('.')[0].trim()
+        : 'Dell Technologies Pakistan';
+      setCompanyName(extractedCompany || 'Dell Technologies Pakistan');
+      setInstructions(order.workPerformed || order.notes || '');
+      // Parse plannedChangesJson if present
+      if (order.plannedChangesJson) {
+        try {
+          setHardwareChanges(JSON.parse(order.plannedChangesJson));
+        } catch (e) {
+          console.error('Failed to parse plannedChangesJson', e);
+        }
+      } else {
+        setHardwareChanges([]);
+      }
+      setIsEditMode(true);
     }
   }, [selectedOrderCode, unapprovedOrders, assets]);
 
@@ -181,6 +180,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
     setTechnician('Muhammad Tariq');
     setCompanyName('Dell Technologies Pakistan');
     setInstructions('');
+    setHardwareChanges([]);
     setErrors({});
     setSubmitError(null);
     setSuccessMessage(null);
@@ -637,14 +637,10 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
         onClose={() => setIsDeviceLookupOpen(false)}
         title={selectedCategory ? `Select Target Device — ${selectedCategory}` : 'Select Target Device'}
         items={selectedCategory ? filteredAssets : assets}
-        getRowId={(a) => a.id}
+        getKey={(a) => a.id}
+        getSearchText={(a) => `${a.category || ''} ${a.model || ''} ${a.serialNumber || ''} ${a.assetTag || ''} ${a.locationRoom || ''}`}
         searchPlaceholder="Search by category, model, serial number, or asset tag..."
-        searchFilter={(a, q) =>
-          (a.category || '').toLowerCase().includes(q) ||
-          (a.model || '').toLowerCase().includes(q) ||
-          (a.serialNumber || '').toLowerCase().includes(q) ||
-          (a.assetTag || '').toLowerCase().includes(q)
-        }
+        selectLabel="Select Device"
         columns={[
           { key: 'category', header: 'Category', render: (a) => <span className="font-semibold text-[#0c4228]">{a.category}</span> },
           { key: 'model', header: 'Model / Name', render: (a) => a.model || a.assetTag },
@@ -652,7 +648,7 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
           { key: 'sn', header: 'Serial Number', render: (a) => <span className="font-mono text-xs">{a.serialNumber || '—'}</span> },
           { key: 'loc', header: 'Location', render: (a) => a.locationRoom || '—' },
         ]}
-        onSelectRow={(a) => {
+        onSelect={(a) => {
           setSelectedCategory(a.category);
           setTargetDeviceId(a.id);
           setIsDeviceLookupOpen(false);

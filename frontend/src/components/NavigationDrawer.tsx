@@ -33,6 +33,7 @@ interface NavigationDrawerProps {
   onlineDevicesCount: number;
   offlineDevicesCount: number;
   currentRole?: UserRole;
+  endpointPermissions?: Record<string, boolean>;
   onOpenAddEmployee?: () => void;
   onOpenItemCategory?: () => void;
 }
@@ -47,6 +48,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
   onlineDevicesCount,
   offlineDevicesCount,
   currentRole = 'Admin',
+  endpointPermissions,
   onOpenAddEmployee,
   onOpenItemCategory,
 }) => {
@@ -207,7 +209,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
                 {coreSections.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
-                  const allowed = canAccessTab(currentRole, item.id);
+                  const allowed = canAccessTab(currentRole, item.id, endpointPermissions);
 
                   return (
                     <button
@@ -272,7 +274,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
                 {operationsSections.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
-                  const allowed = canAccessTab(currentRole, item.id);
+                  const allowed = canAccessTab(currentRole, item.id, endpointPermissions);
 
                   return (
                     <button
@@ -332,7 +334,7 @@ export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
                 {auditSections.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
-                  const allowed = canAccessTab(currentRole, item.id);
+                  const allowed = canAccessTab(currentRole, item.id, endpointPermissions);
 
                   return (
                     <button

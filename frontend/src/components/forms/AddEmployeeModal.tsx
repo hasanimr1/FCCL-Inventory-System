@@ -175,7 +175,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     }
     // Phone validation (optional but format-checked if provided)
     if (phone.trim()) {
-      if (!phoneRegex.test(phone.trim())) errs.phone = `Phone must match format: +92 300 1234567`;
+      if (!phoneRegex.test(phone.trim())) errs.phone = `Phone number must contain exactly 11 digits (spaces are allowed).`;
     }
 
     if (email.trim() && !emailRegex.test(email.trim())) {

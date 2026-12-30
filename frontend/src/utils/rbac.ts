@@ -64,24 +64,30 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
   'Admin': {
     role: 'Admin',
     displayName: 'Admin',
-    description: 'Plant-level operational management, inventory control, and work order tracking.',
-    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers'],
+    description: 'Full system control, user access management, inventory, procurement, and audit oversight.',
+    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers', 'audit', 'users'],
     permissions: [
       'VIEW_OVERVIEW',
       'VIEW_ASSETS',
       'CREATE_EDIT_ASSET',
+      'DELETE_DECOMMISSION_ASSET',
       'VIEW_STOCK',
       'MANAGE_STOCK',
       'VIEW_RACKS',
       'VIEW_WORK_ORDERS',
       'CREATE_WORK_ORDER',
+      'APPROVE_WORK_ORDER',
       'VIEW_SUPPLIERS',
+      'MANAGE_SUPPLIERS',
       'VIEW_PURCHASE_REQUESTS',
       'CREATE_PURCHASE_REQUEST',
       'APPROVE_PURCHASE_REQUEST',
       'VIEW_PURCHASE_ORDERS',
       'GENERATE_PURCHASE_ORDER',
       'COMPLETE_PURCHASE_ORDER',
+      'VIEW_AUDIT_TRAIL',
+      'TAMPER_AUDIT_DEMO',
+      'MANAGE_USERS',
     ],
   },
   'Employee': {
@@ -143,10 +149,38 @@ export function authorizeAction(
 }
 
 /**
- * Checks whether a role can navigate to a tab.
+ * Maps frontend navigation tab IDs to backend per-user endpoint permission keys.
  */
-export function canAccessTab(role: UserRole, tabId: string): boolean {
-  if (tabId === 'profile') return true;
+export const TAB_TO_PERMISSION_KEY: Record<string, string> = {
+  assets: 'assets',
+  stock: 'spare-parts',
+  procurement: 'procurement',
+  racks: 'racks',
+  workorders: 'workorders',
+  suppliers: 'vendors',
+  audit: 'audit-logs',
+};
+
+/**
+ * Checks whether a user can navigate to a tab.
+ * Uses Admin-assigned per-user `endpointPermissions` whenever provided;
+ * falls back to hardcoded role defaults only when offline/unset.
+ */
+export function canAccessTab(
+  role: UserRole,
+  tabId: string,
+  endpointPermissions?: Record<string, boolean>
+): boolean {
+  if (tabId === 'profile' || tabId === 'overview') return true;
+  if (role === 'Admin' || role === 'System Admin') return true;
+  if (tabId === 'users') return false;
+
+  if (endpointPermissions !== undefined) {
+    const key = TAB_TO_PERMISSION_KEY[tabId];
+    if (!key) return false;
+    return !!endpointPermissions[key];
+  }
+
   const config = ROLE_DEFINITIONS[role];
   if (!config) return false;
   return config.allowedTabs.includes(tabId);

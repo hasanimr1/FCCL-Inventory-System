@@ -249,6 +249,8 @@ export interface UserAccount {
   digitHashes: string[]; // 6 elements, sha256 of salt:position:digit
   failedAttempts: number;
   lockedUntil?: string; // ISO timestamp
+  isAdmin?: boolean;
+  endpointPermissions?: Record<string, boolean>;
 }
 
 export type PRStatus = 'Pending Approval' | 'Approved' | 'Rejected' | 'Converted to PO';

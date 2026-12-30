@@ -33,7 +33,8 @@ public class CurrentUser : ICurrentUser
         get
         {
             var set = new HashSet<Guid>();
-            var claims = _httpContextAccessor.HttpContext?.User?.FindAll("PlantId");
+            var claims = _httpContextAccessor.HttpContext?.User?.Claims
+                .Where(c => c.Type.Equals("plantId", StringComparison.OrdinalIgnoreCase));
             if (claims != null)
             {
                 foreach (var claim in claims)

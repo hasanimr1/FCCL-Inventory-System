@@ -76,9 +76,9 @@ public class VendorsController : ControllerBase
 
         var phoneDigits = new string((vendor.ContactPhone ?? string.Empty).Where(char.IsDigit).ToArray());
         var hasValidChars = (vendor.ContactPhone ?? string.Empty).All(c => char.IsDigit(c) || c == '+' || c == '-' || c == ' ' || c == '(' || c == ')');
-        if (string.IsNullOrWhiteSpace(vendor.ContactPhone) || !hasValidChars || phoneDigits.Length < 7 || phoneDigits.Length > 15)
+        if (string.IsNullOrWhiteSpace(vendor.ContactPhone) || !hasValidChars || phoneDigits.Length != 11)
         {
-            return BadRequest(new { error = "Please enter a valid contact phone number (7–15 digits, e.g. +92 300 1234567 or 051-111-222-333)." });
+            return BadRequest(new { error = "Contact phone number must contain exactly 11 digits (spaces are allowed)." });
         }
 
         if (string.IsNullOrWhiteSpace(vendor.Code))

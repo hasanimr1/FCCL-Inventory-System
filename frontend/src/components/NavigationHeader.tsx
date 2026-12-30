@@ -30,6 +30,7 @@ interface NavigationHeaderProps {
   selectedPlant: PlantId | 'all';
   onPlantChange: (plant: PlantId | 'all') => void;
   currentRole: UserRole;
+  endpointPermissions?: Record<string, boolean>;
   pktTime: string;
   currentUserName?: string;
   onSignOut?: () => void;
@@ -45,6 +46,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
   selectedPlant,
   onPlantChange,
   currentRole,
+  endpointPermissions,
   pktTime,
   currentUserName,
   onSignOut,
@@ -59,8 +61,8 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
     { id: 'procurement', label: 'PR & PO', icon: ShoppingBag },
   ];
 
-  // Filter primary tabs by current user RBAC permissions
-  const primaryTabs = allPrimaryTabs.filter((tab) => canAccessTab(currentRole, tab.id));
+  // Filter primary tabs by current user RBAC & dynamic per-user permissions
+  const primaryTabs = allPrimaryTabs.filter((tab) => canAccessTab(currentRole, tab.id, endpointPermissions));
 
   // Role badge color styling based on role
   const getRoleBadgeStyle = (role: UserRole) => {

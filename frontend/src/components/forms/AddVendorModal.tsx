@@ -96,7 +96,7 @@ export const AddVendorModal: React.FC<AddVendorModalProps> = ({
     if (!vendorContact.trim()) {
       errs.vendorContact = 'Contact Number is mandatory.';
     } else if (!phoneRegex.test(vendorContact.trim())) {
-      errs.vendorContact = 'Enter a valid phone number (7–15 digits, e.g. +92 300 1234567 or 051-111-222-333).';
+      errs.vendorContact = 'Contact Number must contain exactly 11 digits (spaces are allowed).';
     }
 
     if (vendorEmail.trim() && !emailRegex.test(vendorEmail.trim())) {

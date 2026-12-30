@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Asset,
   AssetCategory,
@@ -94,21 +95,36 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   const [qrModalAsset, setQrModalAsset] = useState<Asset | null>(null);
   const [issueModalAsset, setIssueModalAsset] = useState<Asset | null>(null);
   const [openMenuAssetId, setOpenMenuAssetId] = useState<string | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number; openUp: boolean } | null>(null);
   const [editingCategoryCode, setEditingCategoryCode] = useState<string | undefined>(undefined);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   React.useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (!target.closest('.device-actions-dropdown')) {
+      if (!target.closest('.device-actions-dropdown') && !target.closest('.device-actions-portal')) {
         setOpenMenuAssetId(null);
+        setMenuPosition(null);
       }
+    };
+    const handleClose = () => {
+      setOpenMenuAssetId(null);
+      setMenuPosition(null);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleClose();
     };
     if (openMenuAssetId) {
       document.addEventListener('mousedown', handleOutsideClick);
+      document.addEventListener('keydown', handleKey);
+      window.addEventListener('scroll', handleClose, true);
+      window.addEventListener('resize', handleClose);
     }
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('scroll', handleClose, true);
+      window.removeEventListener('resize', handleClose);
     };
   }, [openMenuAssetId]);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -590,12 +606,27 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                         )}
                       </td>
 
-                      {/* Single Unified Actions Dropdown Menu */}
+                      {/* Single Unified Actions Dropdown Menu (rendered via portal to avoid table clipping) */}
                       <td className="py-3.5 px-4 text-center">
                         <div className="relative inline-block text-left device-actions-dropdown">
                           <button
                             type="button"
-                            onClick={() => setOpenMenuAssetId(openMenuAssetId === asset.id ? null : asset.id)}
+                            onClick={(e) => {
+                              if (openMenuAssetId === asset.id) {
+                                setOpenMenuAssetId(null);
+                                setMenuPosition(null);
+                                return;
+                              }
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const menuWidth = 224;
+                              const estimatedHeight = 190;
+                              const spaceBelow = window.innerHeight - rect.bottom;
+                              const openUp = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
+                              const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+                              const top = openUp ? rect.top - 6 : rect.bottom + 6;
+                              setMenuPosition({ top, left, openUp });
+                              setOpenMenuAssetId(asset.id);
+                            }}
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer shadow-2xs ${openMenuAssetId === asset.id
                               ? 'bg-[#0c4228] text-white border-[#0c4228]'
                               : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
@@ -610,8 +641,16 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                             />
                           </button>
 
-                          {openMenuAssetId === asset.id && (
-                            <div className="absolute right-0 mt-1.5 w-56 rounded-xl bg-white shadow-2xl border border-slate-200 py-1.5 z-40 animate-in fade-in zoom-in-95 duration-100 text-left">
+                          {openMenuAssetId === asset.id && menuPosition && createPortal(
+                            <div
+                              style={{
+                                position: 'fixed',
+                                top: menuPosition.top,
+                                left: menuPosition.left,
+                                transform: menuPosition.openUp ? 'translateY(-100%)' : 'none',
+                              }}
+                              className="device-actions-portal w-56 rounded-xl bg-white shadow-2xl border border-slate-200 py-1.5 z-[90] text-left"
+                            >
                               <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1">
                                 {asset.assetTag} Options
                               </div>
@@ -620,6 +659,7 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                                 onClick={() => {
                                   setInspectAsset(asset);
                                   setOpenMenuAssetId(null);
+                                  setMenuPosition(null);
                                 }}
                                 className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer text-left"
                               >
@@ -631,6 +671,7 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                                 onClick={() => {
                                   setQrModalAsset(asset);
                                   setOpenMenuAssetId(null);
+                                  setMenuPosition(null);
                                 }}
                                 className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer text-left"
                               >
@@ -643,13 +684,15 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                                 onClick={() => {
                                   setIssueModalAsset(asset);
                                   setOpenMenuAssetId(null);
+                                  setMenuPosition(null);
                                 }}
                                 className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-[#0c4228] hover:bg-emerald-50 transition-colors cursor-pointer text-left"
                               >
                                 <UserCheck className="w-4 h-4 text-[#0c4228]" />
                                 <span>Issue Device to Employee</span>
                               </button>
-                            </div>
+                            </div>,
+                            document.body
                           )}
                         </div>
                       </td>

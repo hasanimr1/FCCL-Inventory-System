@@ -1083,6 +1083,8 @@ export async function verifyLoginApi(
               role: (data.user.role as UserAccount['role']) || currentUser.role,
               department: data.user.department || currentUser.department,
               plantId: data.user.plantId || currentUser.plantId,
+              isAdmin: data.user.isAdmin,
+              endpointPermissions: data.user.endpointPermissions,
               failedAttempts: 0,
               lockedUntil: undefined,
             }

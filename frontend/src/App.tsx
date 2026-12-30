@@ -1183,8 +1183,8 @@ export default function App() {
     );
   }
 
-  // Check RBAC permission for current tab
-  const isTabAllowed = canAccessTab(currentRole, activeTab);
+  // Check RBAC & dynamic per-user permission for current tab
+  const isTabAllowed = canAccessTab(currentRole, activeTab, currentUser.endpointPermissions);
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
@@ -1196,6 +1196,7 @@ export default function App() {
         selectedPlant={selectedPlant}
         onPlantChange={setSelectedPlant}
         currentRole={currentRole}
+        endpointPermissions={currentUser.endpointPermissions}
         pktTime={pktTime}
         currentUserName={currentUser.fullName}
         onSignOut={() => {
@@ -1219,6 +1220,7 @@ export default function App() {
         onlineDevicesCount={assets.filter((a) => a.liveStatus === 'Online').length}
         offlineDevicesCount={assets.filter((a) => a.liveStatus === 'Offline').length}
         currentRole={currentRole}
+        endpointPermissions={currentUser.endpointPermissions}
       />
 
       {/* Main Content Viewport */}
