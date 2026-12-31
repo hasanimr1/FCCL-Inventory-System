@@ -24,19 +24,20 @@ public class ProcurementController : ControllerBase
     }
 
     [HttpGet("prs")]
-    public async Task<IActionResult> GetPurchaseRequests([FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetPurchaseRequests([FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct = default)
     {
         var query = _db.PurchaseRequests.AsQueryable();
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var pageNum = page ?? 1;
         var pSize = pageSize ?? 20;
 
         var prs = await query
             .Include(p => p.Items)
+            .OrderByDescending(p => p.CreatedAt)
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(new { TotalCount = totalCount, PurchaseRequests = prs });
     }
@@ -72,11 +73,24 @@ public class ProcurementController : ControllerBase
             pr.PrNumber = $"PR-{DateTime.UtcNow.Year}-{Random.Shared.Next(1000, 9999)}";
         }
         pr.CreatedAt = DateTime.UtcNow;
-        if (string.IsNullOrWhiteSpace(pr.Status))
+        pr.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, pr.PlantId);
+
+        if (!_currentUser.IsSystemAdmin &&
+            !string.IsNullOrWhiteSpace(pr.Status) &&
+            !string.Equals(pr.Status, "Pending Approval", StringComparison.OrdinalIgnoreCase))
+        {
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Unauthorized PR Approval Attempt", "PurchaseRequest", 0, pr.PlantId,
+                $"Blocked non-Admin attempt to create PR \"{pr.Title}\" with status '{pr.Status}'");
+            await _db.SaveChangesAsync();
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only Admin users can approve purchase requests." });
+        }
+
+        if (string.IsNullOrWhiteSpace(pr.Status) || !_currentUser.IsSystemAdmin)
         {
             pr.Status = "Pending Approval";
         }
-        pr.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, pr.PlantId);
 
         _db.PurchaseRequests.Add(pr);
         await _db.SaveChangesAsync();
@@ -91,21 +105,30 @@ public class ProcurementController : ControllerBase
     }
 
     [HttpDelete("prs/{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeletePurchaseRequest(string id)
     {
         var pr = await FindPrAsync(id);
         if (pr == null) return NotFound(new { error = $"Purchase Request '{id}' not found." });
 
+        var prId = pr.Id;
+        var prNumber = pr.PrNumber;
+        var plantId = pr.PlantId;
         if (pr.Items.Count > 0)
         {
             _db.PurchaseOrderItems.RemoveRange(pr.Items);
         }
         _db.PurchaseRequests.Remove(pr);
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Deleted Purchase Request", "PurchaseRequest", prId, plantId,
+            $"Deleted Purchase Request {prNumber}");
         await _db.SaveChangesAsync();
         return NoContent();
     }
 
     [HttpPost("prs/{id}/approve")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> ApprovePurchaseRequest(string id, [FromBody] ApproveRequest request)
     {
         var pr = await FindPrAsync(id);
@@ -114,10 +137,13 @@ public class ProcurementController : ControllerBase
         pr.Status = string.IsNullOrWhiteSpace(request.Decision) ? "Approved" : request.Decision;
         await _db.SaveChangesAsync();
 
+        var auditAction = string.Equals(pr.Status, "Rejected", StringComparison.OrdinalIgnoreCase)
+            ? "Rejected Purchase Request"
+            : "Approved Purchase Request";
         ControllerHelpers.QueueAuditLog(
             _db, _currentUser,
-            "Approved Purchase Request", "PurchaseRequest", pr.Id, pr.PlantId,
-            $"Approved PR {pr.PrNumber} with decision: {pr.Status}");
+            auditAction, "PurchaseRequest", pr.Id, pr.PlantId,
+            $"{auditAction} {pr.PrNumber} (Decision: {pr.Status})");
         await _db.SaveChangesAsync();
 
         return Ok(pr);
@@ -134,23 +160,25 @@ public class ProcurementController : ControllerBase
     }
 
     [HttpGet("pos")]
-    public async Task<IActionResult> GetPurchaseOrders([FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetPurchaseOrders([FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct = default)
     {
         var query = _db.PurchaseOrders.AsQueryable();
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
         var pageNum = page ?? 1;
         var pSize = pageSize ?? 20;
 
         var pos = await query
             .Include(p => p.Items)
+            .OrderByDescending(p => p.IssuedAt)
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(new { TotalCount = totalCount, PurchaseOrders = pos });
     }
 
     [HttpPost("pos")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> CreatePurchaseOrder([FromBody] CreatePoRequest request)
     {
         PurchaseRequest? pr = null;
@@ -180,16 +208,13 @@ public class ProcurementController : ControllerBase
                 vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Code == request.VendorId);
             }
         }
-        vendor ??= await _db.Vendors.FirstOrDefaultAsync();
+        if (vendor == null && !string.IsNullOrWhiteSpace(request.VendorName))
+        {
+            vendor = await _db.Vendors.FirstOrDefaultAsync(v => v.Name == request.VendorName);
+        }
         if (vendor == null)
         {
-            vendor = new Vendor
-            {
-                Code = string.IsNullOrWhiteSpace(request.VendorId) ? "VEN-DEFAULT" : request.VendorId,
-                Name = string.IsNullOrWhiteSpace(request.VendorName) ? "Default Supplier" : request.VendorName
-            };
-            _db.Vendors.Add(vendor);
-            await _db.SaveChangesAsync();
+            return BadRequest(new { error = "A valid existing vendor is required to create a Purchase Order." });
         }
 
         try
@@ -240,6 +265,7 @@ public class ProcurementController : ControllerBase
     }
 
     [HttpPut("pos/{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> UpdatePurchaseOrder(int id, [FromBody] PurchaseOrder updatedPo)
     {
         var po = await _db.PurchaseOrders.FindAsync(id);
@@ -249,22 +275,52 @@ public class ProcurementController : ControllerBase
         po.OrderStatus = updatedPo.OrderStatus;
         if (updatedPo.TotalPKR > 0) po.TotalPKR = updatedPo.TotalPKR;
 
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Updated Purchase Order", "PurchaseOrder", po.Id, po.PlantId,
+            $"Updated PO {po.OrderNo} (Status: {po.OrderStatus})");
         await _db.SaveChangesAsync();
         return Ok(po);
     }
 
     [HttpDelete("pos/{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeletePurchaseOrder(int id)
     {
-        var po = await _db.PurchaseOrders.FindAsync(id);
+        var po = await _db.PurchaseOrders.Include(p => p.Items).FirstOrDefaultAsync(p => p.Id == id);
         if (po == null) return NotFound();
 
+        if (string.Equals(po.Status, "Completed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(po.OrderStatus, "Completed", StringComparison.OrdinalIgnoreCase))
+        {
+            return Conflict(new { error = "Completed Purchase Orders cannot be deleted." });
+        }
+
+        if (po.Items.Count > 0)
+        {
+            _db.PurchaseOrderItems.RemoveRange(po.Items);
+        }
+
+        var linkedPr = await _db.PurchaseRequests.FirstOrDefaultAsync(p => p.Id == po.PrId);
+        if (linkedPr != null && string.Equals(linkedPr.Status, "Converted to PO", StringComparison.OrdinalIgnoreCase))
+        {
+            linkedPr.Status = "Approved";
+        }
+
+        var orderNo = po.OrderNo;
+        var plantId = po.PlantId;
+        var poId = po.Id;
         _db.PurchaseOrders.Remove(po);
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Deleted Purchase Order", "PurchaseOrder", poId, plantId,
+            $"Deleted Purchase Order {orderNo}");
         await _db.SaveChangesAsync();
         return NoContent();
     }
 
     [HttpPost("pos/{id}/complete")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> CompletePurchaseOrder(string id, [FromBody] CompletePoRequest? request = null)
     {
         PurchaseOrder? po = null;

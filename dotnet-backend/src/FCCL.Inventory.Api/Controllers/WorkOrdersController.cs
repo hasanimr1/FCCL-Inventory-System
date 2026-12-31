@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using FCCL.Inventory.Api.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,7 +28,7 @@ public class WorkOrdersController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetWorkOrders([FromQuery] string? plantId, [FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetWorkOrders([FromQuery] string? plantId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct = default)
     {
         var query = _db.WorkOrders.AsQueryable();
 
@@ -38,15 +40,16 @@ public class WorkOrdersController : ControllerBase
             }
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var pageNum = page ?? 1;
         var pSize = pageSize ?? 20;
 
         var orders = await query
+            .OrderByDescending(w => w.DateReported)
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(new {
             TotalCount = totalCount,
@@ -111,10 +114,38 @@ public class WorkOrdersController : ControllerBase
         workOrder.DateReported = DateTime.UtcNow;
         workOrder.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, workOrder.PlantId);
 
+        if (!_currentUser.IsSystemAdmin && workOrder.Status == WorkOrderStatus.Approved)
+        {
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Unauthorized Approval Attempt", "WorkOrder", 0, workOrder.PlantId,
+                $"Blocked non-Admin attempt to create pre-approved work order \"{workOrder.Description}\"");
+            await _db.SaveChangesAsync();
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only Admin users can authorize or approve work orders." });
+        }
+
+        if (!_currentUser.IsSystemAdmin)
+        {
+            workOrder.Status = WorkOrderStatus.New;
+        }
+
         if (workOrder.AssetId.HasValue &&
             (workOrder.AssetId.Value <= 0 || !await _db.Assets.AnyAsync(a => a.Id == workOrder.AssetId.Value)))
         {
             workOrder.AssetId = null;
+        }
+
+        if (workOrder.Status == WorkOrderStatus.Approved &&
+            !string.IsNullOrWhiteSpace(workOrder.PlannedChangesJson))
+        {
+            try
+            {
+                await ApplyAssetSpecChangesAsync(workOrder, workOrder.PlannedChangesJson);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
         }
 
         _db.WorkOrders.Add(workOrder);
@@ -154,6 +185,19 @@ public class WorkOrdersController : ControllerBase
             return NotFound(new { error = $"Work order with id or number '{id}' not found." });
         }
 
+        var previousStatus = existingOrder.Status;
+        if (updatedWorkOrder.Status == WorkOrderStatus.Approved &&
+            previousStatus != WorkOrderStatus.Approved &&
+            !_currentUser.IsSystemAdmin)
+        {
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Unauthorized Approval Attempt", "WorkOrder", existingOrder.Id, existingOrder.PlantId,
+                $"Blocked non-Admin attempt to approve work order {existingOrder.WorkOrderNumber}");
+            await _db.SaveChangesAsync();
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only Admin users can approve work orders." });
+        }
+
         if (!string.IsNullOrWhiteSpace(updatedWorkOrder.Description))
             existingOrder.Description = updatedWorkOrder.Description;
         existingOrder.Status = updatedWorkOrder.Status;
@@ -162,24 +206,39 @@ public class WorkOrdersController : ControllerBase
             existingOrder.WorkPerformed = updatedWorkOrder.WorkPerformed;
         if (updatedWorkOrder.PartsUsed != null)
             existingOrder.PartsUsed = updatedWorkOrder.PartsUsed;
+        if (updatedWorkOrder.PlannedChangesJson != null)
+            existingOrder.PlannedChangesJson = updatedWorkOrder.PlannedChangesJson;
 
-        // Handle automated asset spec updates upon approval
+        var changesJson = !string.IsNullOrWhiteSpace(updatedWorkOrder.PlannedChangesJson)
+            ? updatedWorkOrder.PlannedChangesJson
+            : existingOrder.PlannedChangesJson;
+
+        // Handle automated asset spec updates upon approval transition
         if (updatedWorkOrder.Status == WorkOrderStatus.Approved &&
-            existingOrder.Status != WorkOrderStatus.Approved &&
-            !string.IsNullOrWhiteSpace(updatedWorkOrder.PlannedChangesJson))
+            previousStatus != WorkOrderStatus.Approved &&
+            !string.IsNullOrWhiteSpace(changesJson))
         {
-            await ApplyAssetSpecChangesAsync(existingOrder, updatedWorkOrder.PlannedChangesJson);
+            try
+            {
+                await ApplyAssetSpecChangesAsync(existingOrder, changesJson);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Conflict(new { error = ex.Message });
+            }
         }
 
         existingOrder.TimeSpent = updatedWorkOrder.TimeSpent;
-        existingOrder.Cost = updatedWorkOrder.Cost;
 
         await _db.SaveChangesAsync();
 
+        var auditAction = updatedWorkOrder.Status == WorkOrderStatus.Approved && previousStatus != WorkOrderStatus.Approved
+            ? "Approved Work Order"
+            : "Updated Work Order";
         ControllerHelpers.QueueAuditLog(
             _db, _currentUser,
-            "Updated Work Order", "WorkOrder", existingOrder.Id, existingOrder.PlantId,
-            $"Updated work order {existingOrder.WorkOrderNumber} (Status: {existingOrder.Status})");
+            auditAction, "WorkOrder", existingOrder.Id, existingOrder.PlantId,
+            $"{auditAction} {existingOrder.WorkOrderNumber} (Status: {existingOrder.Status})");
         await _db.SaveChangesAsync();
 
         _notifications.NotifyEvent(
@@ -192,6 +251,7 @@ public class WorkOrdersController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteWorkOrder(string id)
     {
         WorkOrder? order = null;
@@ -210,7 +270,14 @@ public class WorkOrdersController : ControllerBase
             return NotFound(new { error = $"Work order with id or number '{id}' not found." });
         }
 
+        var woId = order.Id;
+        var woNumber = order.WorkOrderNumber;
+        var plantId = order.PlantId;
         _db.WorkOrders.Remove(order);
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Deleted Work Order", "WorkOrder", woId, plantId,
+            $"Deleted work order {woNumber}");
         await _db.SaveChangesAsync();
 
         return NoContent();
@@ -223,21 +290,98 @@ public class WorkOrdersController : ControllerBase
         var asset = await _db.Assets.FindAsync(workOrder.AssetId.Value);
         if (asset == null) return;
 
-        var changes = System.Text.Json.JsonSerializer.Deserialize<List<HardwareChange>>(changesJson);
-        if (changes == null || changes.Count == 0) return;
+        var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var changes = new List<HardwareChange>();
 
-        var currentSpecs = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(asset.CustomSpecifications ?? "{}") ?? new();
+        try
+        {
+            using var doc = JsonDocument.Parse(changesJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                changes = JsonSerializer.Deserialize<List<HardwareChange>>(changesJson, jsonOptions) ?? new();
+            }
+            else if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    changes.Add(new HardwareChange
+                    {
+                        Component = prop.Name,
+                        OldValue = string.Empty,
+                        NewValue = prop.Value.ToString()
+                    });
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        if (changes.Count == 0) return;
+
+        JsonObject currentSpecs;
+        try
+        {
+            currentSpecs = JsonNode.Parse(string.IsNullOrWhiteSpace(asset.CustomSpecifications) ? "{}" : asset.CustomSpecifications)?.AsObject()
+                ?? new JsonObject();
+        }
+        catch
+        {
+            currentSpecs = new JsonObject();
+        }
 
         foreach (var change in changes)
         {
-            if (currentSpecs.GetValueOrDefault(change.Component) != change.OldValue)
+            if (string.IsNullOrWhiteSpace(change.Component)) continue;
+            var rawKey = change.Component.Trim();
+            var canonicalKey = rawKey.ToLowerInvariant() switch
             {
-                throw new InvalidOperationException($"Conflict: Asset spec for {change.Component} changed.");
+                "ram" or "memory" or "ram capacity" or "ramgb" => "ramGb",
+                "storage" or "disk" or "ssd" or "hdd" or "storage capacity" or "storagegb" => "storageGb",
+                "cpu" or "processor" => "cpu",
+                "os" or "operating system" => "os",
+                "mac" or "mac address" or "macaddress" => "macAddress",
+                _ => rawKey
+            };
+
+            var existingKey = currentSpecs.Select(kvp => kvp.Key)
+                .FirstOrDefault(k => k.Equals(canonicalKey, StringComparison.OrdinalIgnoreCase) || k.Equals(rawKey, StringComparison.OrdinalIgnoreCase))
+                ?? canonicalKey;
+
+            string NormalizeComparable(string? raw)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+                var s = raw.Trim();
+                if (canonicalKey is "ramGb" or "storageGb")
+                {
+                    var digits = new string(s.TakeWhile(c => char.IsDigit(c) || c == '.').ToArray());
+                    if (!string.IsNullOrEmpty(digits)) return digits;
+                }
+                return s;
             }
-            currentSpecs[change.Component] = change.NewValue;
+
+            if (!string.IsNullOrWhiteSpace(change.OldValue) &&
+                currentSpecs.TryGetPropertyValue(existingKey, out var currentNode) &&
+                currentNode != null &&
+                !string.Equals(NormalizeComparable(currentNode.ToString()), NormalizeComparable(change.OldValue), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Conflict: Asset spec for {existingKey} changed.");
+            }
+
+            var valueForParse = canonicalKey is "ramGb" or "storageGb"
+                ? NormalizeComparable(change.NewValue)
+                : change.NewValue;
+
+            if (int.TryParse(valueForParse, out int intVal))
+                currentSpecs[existingKey] = intVal;
+            else if (double.TryParse(valueForParse, out double dblVal))
+                currentSpecs[existingKey] = dblVal;
+            else
+                currentSpecs[existingKey] = change.NewValue;
         }
 
-        asset.CustomSpecifications = System.Text.Json.JsonSerializer.Serialize(currentSpecs);
+        asset.CustomSpecifications = currentSpecs.ToJsonString();
         workOrder.PlannedChangesJson = changesJson;
 
         ControllerHelpers.QueueAuditLog(

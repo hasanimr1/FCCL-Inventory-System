@@ -313,6 +313,7 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
         maxWidthClass="max-w-4xl"
         isSubmitting={isSubmitting}
         topRightControl={
+          currentRole === 'Admin' ? (
           <div className="flex items-center gap-2">
             <label className="text-xs text-slate-500 font-medium whitespace-nowrap">PO No#</label>
             <select
@@ -337,6 +338,7 @@ export const CreatePurchaseRequestModal: React.FC<CreatePurchaseRequestModalProp
               <span>Pending POs</span>
             </button>
           </div>
+          ) : undefined
         }
         onAddNew={handleReset}
         addNewLabel="+ Add New"

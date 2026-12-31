@@ -9,8 +9,36 @@ internal static class ControllerHelpers
     public static async Task<Guid> ResolvePlantIdAsync(
         IApplicationDbContext db,
         ICurrentUser currentUser,
-        Guid? requestedPlantId = null)
+        Guid? requestedPlantId = null,
+        string? requestedPlantKey = null)
     {
+        if (currentUser.IsAuthenticated && !currentUser.HasAllPlantAccess && currentUser.PlantIds.Count > 0)
+        {
+            var scopedPlant = currentUser.PlantIds.First();
+            if (await db.Plants.AnyAsync(p => p.Id == scopedPlant))
+            {
+                return scopedPlant;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(requestedPlantKey))
+        {
+            var key = requestedPlantKey.Trim();
+            if (Guid.TryParse(key, out var parsedGuid) && parsedGuid != Guid.Empty &&
+                await db.Plants.AnyAsync(p => p.Id == parsedGuid))
+            {
+                return parsedGuid;
+            }
+
+            var def = FCCL.Inventory.Infrastructure.Persistence.PlantCatalog.FindDefinition(key);
+            if (def != null)
+            {
+                var matched = await db.Plants.FirstOrDefaultAsync(p => p.Code == def.Code || p.Id == def.DefaultId)
+                    ?? (def.Slug == "plant-1" ? await db.Plants.FirstOrDefaultAsync(p => p.Code == "MAIN") : null);
+                if (matched != null) return matched.Id;
+            }
+        }
+
         if (requestedPlantId.HasValue &&
             requestedPlantId.Value != Guid.Empty &&
             await db.Plants.AnyAsync(p => p.Id == requestedPlantId.Value))
@@ -27,7 +55,10 @@ internal static class ControllerHelpers
             }
         }
 
-        return await db.Plants.Select(p => p.Id).FirstOrDefaultAsync();
+        var defaultPlant = await db.Plants.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Code == "FCCL-JBT");
+        if (defaultPlant != null) return defaultPlant.Id;
+
+        return await db.Plants.IgnoreQueryFilters().Select(p => p.Id).FirstOrDefaultAsync();
     }
 
     public static void QueueAuditLog(

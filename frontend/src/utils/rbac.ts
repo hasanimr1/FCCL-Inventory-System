@@ -32,35 +32,6 @@ export interface RoleConfig {
 }
 
 export const ROLE_DEFINITIONS: Record<UserRole, RoleConfig> = {
-  'System Admin': {
-    role: 'System Admin',
-    displayName: 'System Admin',
-    description: 'Highest-level system authority.',
-    allowedTabs: ['overview', 'assets', 'stock', 'procurement', 'racks', 'workorders', 'suppliers', 'audit', 'users'],
-    permissions: [
-      'VIEW_OVERVIEW',
-      'VIEW_ASSETS',
-      'CREATE_EDIT_ASSET',
-      'DELETE_DECOMMISSION_ASSET',
-      'VIEW_STOCK',
-      'MANAGE_STOCK',
-      'VIEW_RACKS',
-      'VIEW_WORK_ORDERS',
-      'CREATE_WORK_ORDER',
-      'APPROVE_WORK_ORDER',
-      'VIEW_SUPPLIERS',
-      'MANAGE_SUPPLIERS',
-      'VIEW_PURCHASE_REQUESTS',
-      'CREATE_PURCHASE_REQUEST',
-      'APPROVE_PURCHASE_REQUEST',
-      'VIEW_PURCHASE_ORDERS',
-      'GENERATE_PURCHASE_ORDER',
-      'COMPLETE_PURCHASE_ORDER',
-      'VIEW_AUDIT_TRAIL',
-      'TAMPER_AUDIT_DEMO',
-      'MANAGE_USERS',
-    ],
-  },
   'Admin': {
     role: 'Admin',
     displayName: 'Admin',
@@ -172,7 +143,7 @@ export function canAccessTab(
   endpointPermissions?: Record<string, boolean>
 ): boolean {
   if (tabId === 'profile' || tabId === 'overview') return true;
-  if (role === 'Admin' || role === 'System Admin') return true;
+  if (role === 'Admin') return true;
   if (tabId === 'users') return false;
 
   if (endpointPermissions !== undefined) {

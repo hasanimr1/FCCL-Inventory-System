@@ -1,4 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+const expect = <T,>(actual: T) => ({
+  toBe: (expected: T) => assert.strictEqual(actual, expected),
+  toBeDefined: () => assert.notStrictEqual(actual, undefined),
+});
 import {
   checkRackCollision,
   evaluateDeviceLiveStatus,

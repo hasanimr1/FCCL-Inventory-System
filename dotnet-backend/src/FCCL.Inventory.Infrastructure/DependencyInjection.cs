@@ -4,6 +4,7 @@ using FCCL.Inventory.Infrastructure.Persistence;
 using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,16 +25,18 @@ public static class DependencyInjection
         services.AddSingleton<INotificationService, NotificationService>();
         services.AddScoped<IBulkImportService, BulkImportService>();
 
-        bool useInMemory = configuration.GetValue<bool>("UseInMemoryDatabase", true);
+        bool useInMemory = configuration.GetValue<bool>("UseInMemoryDatabase", false);
         string? connectionString = configuration.GetConnectionString("DefaultConnection");
 
         if (useInMemory || string.IsNullOrEmpty(connectionString))
         {
             services.AddDbContext<ApplicationDbContext>(options =>
-                options.UseInMemoryDatabase("FCCLInventoryDb"));
+                options.UseInMemoryDatabase("FCCLInventoryDb")
+                    .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
 
             services.AddDbContext<FCCLDbContext>(options =>
-                options.UseInMemoryDatabase("FCCLInventoryDb"));
+                options.UseInMemoryDatabase("FCCLInventoryDb")
+                    .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
         }
         else
         {

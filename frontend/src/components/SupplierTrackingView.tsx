@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { AddVendorModal, CreatePurchaseRequestModal } from './forms/index.ts';
+import { AddVendorModal, CreatePurchaseRequestModal, ConfirmDialog } from './forms/index.ts';
 import {
   Vendor,
   Asset,
   StockItem,
-  AssetCategory,
   PurchaseOrder,
   PurchaseRequest,
   UserRole,
@@ -26,7 +25,7 @@ import {
   Search,
   FileText,
   ShoppingBag,
-  ExternalLink as OpenIcon,
+  Trash2,
 } from 'lucide-react';
 
 interface SupplierTrackingViewProps {
@@ -38,6 +37,7 @@ interface SupplierTrackingViewProps {
   selectedVendorId?: string;
   onSelectVendor?: (vendorId: string) => void;
   onAddVendor: (vendor: Omit<Vendor, 'id'>, editingId?: string) => Promise<void> | void;
+  onDeleteVendor?: (vendorId: string) => Promise<void> | void;
   onNavigateToAsset: (assetTag: string) => void;
   onNavigateToProcurement?: (vendorId?: string, poId?: string) => void;
   currentRole?: UserRole;
@@ -55,6 +55,7 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
   selectedVendorId,
   onSelectVendor,
   onAddVendor,
+  onDeleteVendor,
   onNavigateToAsset,
   onNavigateToProcurement,
   currentRole,
@@ -73,19 +74,10 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
   }, [selectedVendorId]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  // Bug 9: PR modal state for "Issue Purchase Order" button
   const [isPRModalOpen, setIsPRModalOpen] = useState(false);
-
-  // New vendor form state
-  const [newName, setNewName] = useState('');
-  const [newCode, setNewCode] = useState('VND-');
-  const [newCategory, setNewCategory] = useState('Hardware & Networking');
-  const [newContact, setNewContact] = useState('');
-  const [newEmail, setNewEmail] = useState('');
-  const [newPhone, setNewPhone] = useState('');
-  const [newAddress, setNewAddress] = useState('Islamabad / Rawalpindi');
-  const [newSla, setNewSla] = useState(4);
-  const [newHotline, setNewHotline] = useState('0800-');
+  const [deleteTargetVendor, setDeleteTargetVendor] = useState<Vendor | null>(null);
+  const [isDeletingVendor, setIsDeletingVendor] = useState(false);
+  const [vendorActionError, setVendorActionError] = useState<string | null>(null);
 
   const filteredVendors = vendors.filter((v) => {
     if (!searchQuery.trim()) return true;
@@ -103,26 +95,6 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
   const vendorAssets = assets.filter((a) => a.vendorId === currentVendor?.id);
   const vendorSpares = stockItems.filter((s) => s.vendorId === currentVendor?.id);
   const totalVendorAssetsValuation = vendorAssets.reduce((acc, curr) => acc + curr.costPKR, 0);
-
-  const handleCreateVendor = (e: React.FormEvent) => {
-    e.preventDefault();
-    onAddVendor({
-      code: newCode,
-      name: newName,
-      category: newCategory,
-      contactPerson: newContact,
-      email: newEmail,
-      phone: newPhone,
-      address: newAddress,
-      rating: 4.7,
-      activeContracts: 1,
-      slaHours: Number(newSla),
-      supportHotline: newHotline,
-      suppliedCategories: ['Server', 'Network Switch'],
-      totalSpendPKR: 0,
-    });
-    setIsAddModalOpen(false);
-  };
 
   return (
     <div className="space-y-6">
@@ -243,15 +215,31 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
                     </span>
                   </div>
 
-                  {onNavigateToProcurement && (
-                    <button
-                      onClick={() => setIsPRModalOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#006633] hover:bg-[#00552b] text-white text-xs font-bold rounded-lg shadow-sm transition cursor-pointer"
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5" />
-                      <span>Issue Purchase Order (PO)</span>
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {onNavigateToProcurement && (
+                      <button
+                        onClick={() => setIsPRModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#006633] hover:bg-[#00552b] text-white text-xs font-bold rounded-lg shadow-sm transition cursor-pointer"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        <span>Issue Purchase Order (PO)</span>
+                      </button>
+                    )}
+                    {currentRole === 'Admin' && onDeleteVendor && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVendorActionError(null);
+                          setDeleteTargetVendor(currentVendor);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                        title="Delete vendor"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -472,6 +460,37 @@ export const SupplierTrackingView: React.FC<SupplierTrackingViewProps> = ({
           onUpdatePendingPO={onUpdatePendingPO}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={deleteTargetVendor !== null}
+        title="Delete Vendor"
+        message={
+          vendorActionError
+            ? vendorActionError
+            : `Delete vendor "${deleteTargetVendor?.name}" (${deleteTargetVendor?.code}) from the database?`
+        }
+        confirmLabel="Delete"
+        dismissLabel="Cancel"
+        variant="warning"
+        isProcessing={isDeletingVendor}
+        onConfirm={async () => {
+          if (!deleteTargetVendor || !onDeleteVendor) return;
+          setIsDeletingVendor(true);
+          setVendorActionError(null);
+          try {
+            await onDeleteVendor(deleteTargetVendor.id);
+            setDeleteTargetVendor(null);
+          } catch (err) {
+            setVendorActionError(err instanceof Error ? err.message : 'Failed to delete vendor.');
+          } finally {
+            setIsDeletingVendor(false);
+          }
+        }}
+        onDismiss={() => {
+          setDeleteTargetVendor(null);
+          setVendorActionError(null);
+        }}
+      />
     </div>
   );
 };

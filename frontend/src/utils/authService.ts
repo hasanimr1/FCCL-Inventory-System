@@ -149,7 +149,7 @@ export const INITIAL_USERS: UserAccount[] = [
     id: 'usr-admin-1',
     username: 'admin@fccl.com.pk',
     fullName: 'Brig (R) Tariq Mehmood',
-    role: 'System Admin',
+    role: 'Admin',
     plantId: 'all',
     department: 'Enterprise IT & Security',
     ...createPartialCredential('841295', 'salt_admin_01'),

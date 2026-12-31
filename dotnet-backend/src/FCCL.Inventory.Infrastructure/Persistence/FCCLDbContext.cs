@@ -32,6 +32,5 @@ public class FCCLDbContext : DbContext
 
         modelBuilder.Entity<Asset>().Property(a => a.PurchaseCost).HasPrecision(18, 2);
         modelBuilder.Entity<SparePart>().Property(s => s.UnitPrice).HasPrecision(18, 2);
-        modelBuilder.Entity<WorkOrder>().Property(w => w.Cost).HasPrecision(18, 2);
     }
 }

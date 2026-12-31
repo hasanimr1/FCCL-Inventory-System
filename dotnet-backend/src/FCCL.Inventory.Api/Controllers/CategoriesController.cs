@@ -24,11 +24,12 @@ public class CategoriesController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct = default)
     {
         var query = _db.ItemCategories.AsQueryable();
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var pageNum = page ?? 1;
         var pSize = pageSize ?? 20;
@@ -36,7 +37,7 @@ public class CategoriesController : ControllerBase
         var categories = await query
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(new {
             TotalCount = totalCount,
@@ -44,29 +45,40 @@ public class CategoriesController : ControllerBase
         });
     }
 
+    private async Task<string?> ValidateCategoryAsync(ItemCategory category, int? excludeId = null)
+    {
+        if (string.IsNullOrWhiteSpace(category.Code))
+            return "Category code is required.";
+        if (string.IsNullOrWhiteSpace(category.Name))
+            return "Category name is required.";
+        if (string.IsNullOrWhiteSpace(category.Description))
+            return "Category description is required.";
+        if (category.Description.Length > 250)
+            return "Category description cannot exceed 250 characters.";
+
+        var code = category.Code.Trim();
+        if (await _db.ItemCategories.AnyAsync(c => c.Code == code && (!excludeId.HasValue || c.Id != excludeId.Value)))
+            return "Category code must be unique.";
+
+        return null;
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] ItemCategory category)
     {
-        if (string.IsNullOrWhiteSpace(category.Name))
-        {
-            return BadRequest(new { error = "Category name is required." });
-        }
-        if (string.IsNullOrWhiteSpace(category.Description))
-        {
-            return BadRequest(new { error = "Category description is required." });
-        }
-        if (category.Description.Length > 250)
-        {
-            return BadRequest(new { error = "Category description cannot exceed 250 characters." });
-        }
-
         if (string.IsNullOrWhiteSpace(category.Code))
         {
             category.Code = $"CAT-{Random.Shared.Next(100, 999)}";
         }
+        category.Code = category.Code.Trim();
+        category.Name = category.Name?.Trim() ?? string.Empty;
+        category.Description = category.Description?.Trim() ?? string.Empty;
 
-        if (await _db.ItemCategories.AnyAsync(c => c.Code == category.Code))
-            return BadRequest(new { error = "Category code must be unique." });
+        var validationError = await ValidateCategoryAsync(category);
+        if (validationError != null)
+        {
+            return BadRequest(new { error = validationError });
+        }
 
         _db.ItemCategories.Add(category);
         await _db.SaveChangesAsync();
@@ -94,9 +106,23 @@ public class CategoriesController : ControllerBase
             return NotFound(new { error = $"Category '{code}' not found." });
         }
 
-        existingCategory.Name = updatedCategory.Name;
-        existingCategory.Code = updatedCategory.Code;
-        existingCategory.Description = updatedCategory.Description;
+        var candidate = new ItemCategory
+        {
+            Id = existingCategory.Id,
+            Code = string.IsNullOrWhiteSpace(updatedCategory.Code) ? existingCategory.Code : updatedCategory.Code.Trim(),
+            Name = updatedCategory.Name?.Trim() ?? string.Empty,
+            Description = updatedCategory.Description?.Trim() ?? string.Empty
+        };
+
+        var validationError = await ValidateCategoryAsync(candidate, existingCategory.Id);
+        if (validationError != null)
+        {
+            return BadRequest(new { error = validationError });
+        }
+
+        existingCategory.Name = candidate.Name;
+        existingCategory.Code = candidate.Code;
+        existingCategory.Description = candidate.Description;
 
         await _db.SaveChangesAsync();
 
@@ -114,6 +140,7 @@ public class CategoriesController : ControllerBase
     }
 
     [HttpDelete("{code}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(string code)
     {
         var category = await _db.ItemCategories.FirstOrDefaultAsync(c => c.Code == code);
@@ -123,7 +150,19 @@ public class CategoriesController : ControllerBase
             return NotFound(new { error = $"Category '{code}' not found." });
         }
 
+        var catId = category.Id;
+        var catName = category.Name;
+        var catCode = category.Code;
         _db.ItemCategories.Remove(category);
+
+        var plantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser);
+        if (plantId != Guid.Empty)
+        {
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Deleted Item Category", "Category", catId, plantId,
+                $"Deleted category \"{catName}\" ({catCode})");
+        }
         await _db.SaveChangesAsync();
 
         return NoContent();

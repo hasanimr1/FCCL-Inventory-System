@@ -50,19 +50,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>, IApplica
 
         modelBuilder.Entity<Asset>().Property(a => a.PurchaseCost).HasPrecision(18, 2);
         modelBuilder.Entity<SparePart>().Property(s => s.UnitPrice).HasPrecision(18, 2);
-        modelBuilder.Entity<WorkOrder>().Property(w => w.Cost).HasPrecision(18, 2);
 
         // Plant isolation query filters:
-        // Admins see all plants; non-admins with explicit Guid plant claims see their assigned plant(s);
-        // non-admins without a Guid plant claim see data for endpoints granted via RequireEndpointPermission.
-        modelBuilder.Entity<Asset>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<AuditLog>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<Employee>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<Rack>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<SparePart>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<StockTransaction>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<WorkOrder>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<PurchaseRequest>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
-        modelBuilder.Entity<PurchaseOrder>().HasQueryFilter(e => _currentUser.IsSystemAdmin || _currentUser.PlantIds.Count == 0 || _currentUser.PlantIds.Contains(e.PlantId));
+        // Unauthenticated system/seed operations bypass filters; Admins & "all"-scoped users see all plants;
+        // plant-scoped Employees/Auditors see only their assigned plant(s).
+        modelBuilder.Entity<Asset>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<AuditLog>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<Employee>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<Rack>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<SparePart>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<StockTransaction>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<WorkOrder>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<PurchaseRequest>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
+        modelBuilder.Entity<PurchaseOrder>().HasQueryFilter(e => !_currentUser.IsAuthenticated || _currentUser.HasAllPlantAccess || _currentUser.PlantIds.Contains(e.PlantId));
     }
 }

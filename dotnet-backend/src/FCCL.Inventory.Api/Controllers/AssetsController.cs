@@ -5,7 +5,13 @@ using Microsoft.EntityFrameworkCore;
 using FCCL.Inventory.Domain.Entities;
 using FCCL.Inventory.Domain.Interfaces;
 using FCCL.Inventory.Infrastructure.Services;
+using FCCL.Inventory.Infrastructure.Helpers;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace FCCL.Inventory.Api.Controllers;
 
@@ -29,7 +35,9 @@ public class AssetsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAssets([FromQuery] string? plantId, [FromQuery] string? search, [FromQuery] int? page, [FromQuery] int? pageSize)
     {
-        var query = _db.Assets.AsQueryable();
+        var query = _db.Assets
+            .Include(a => a.AssignedEmployee)
+            .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(plantId) && !plantId.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
@@ -54,14 +62,30 @@ public class AssetsController : ControllerBase
         var pSize = pageSize ?? 20;
 
         var assets = await query
+            .OrderByDescending(a => a.Id)
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
             .ToListAsync();
 
-        return Ok(new {
+        var response = new {
             TotalCount = totalCount,
             Assets = assets
+        };
+
+        var json = JsonSerializer.Serialize(response, new JsonSerializerOptions
+        {
+            ReferenceHandler = ReferenceHandler.IgnoreCycles
         });
+        var etag = $"\"{ETagHelper.GenerateETag(json)}\"";
+        Response.Headers.CacheControl = "private, no-cache";
+        Response.Headers.ETag = etag;
+
+        if (Request.Headers.IfNoneMatch == etag)
+        {
+            return StatusCode(304);
+        }
+
+        return Ok(response);
     }
 
     [HttpGet("{id}")]
@@ -124,9 +148,25 @@ public class AssetsController : ControllerBase
         }
 
         asset.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, asset.PlantId);
-        if (asset.RackId.HasValue && (asset.RackId.Value <= 0 || !await _db.Racks.AnyAsync(r => r.Id == asset.RackId.Value)))
+        if (await _db.Assets.IgnoreQueryFilters().AnyAsync(a => a.PlantId == asset.PlantId && a.AssetTag == asset.AssetTag))
         {
-            asset.RackId = null;
+            return Conflict(new { error = $"Asset tag '{asset.AssetTag}' already exists at this plant." });
+        }
+
+        if (asset.RackId.HasValue)
+        {
+            if (asset.RackId.Value <= 0)
+            {
+                asset.RackId = null;
+            }
+            else
+            {
+                var (rackOk, rackStatus, rackError) = await ValidateRackPlacementAsync(asset, null);
+                if (!rackOk)
+                {
+                    return StatusCode(rackStatus, new { error = rackError });
+                }
+            }
         }
 
         _db.Assets.Add(asset);
@@ -139,6 +179,140 @@ public class AssetsController : ControllerBase
         await _db.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetAsset), new { id = asset.Id }, asset);
+    }
+
+    [HttpPost("import")]
+    public async Task<IActionResult> ImportCsv(IFormFile? file)
+    {
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest(new { error = "A non-empty CSV file is required." });
+        }
+
+        var errors = new List<object>();
+        var importedAssets = new List<Asset>();
+        int totalRows = 0;
+
+        using var stream = file.OpenReadStream();
+        using var reader = new StreamReader(stream);
+        var headerLine = await reader.ReadLineAsync();
+        if (string.IsNullOrWhiteSpace(headerLine))
+        {
+            return BadRequest(new { error = "CSV file has no header row." });
+        }
+
+        var headers = BulkImportService.ParseCsvLine(headerLine)
+            .Select(h => h.Trim())
+            .ToList();
+
+        int rowNumber = 1;
+        while (!reader.EndOfStream)
+        {
+            var line = await reader.ReadLineAsync();
+            rowNumber++;
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            totalRows++;
+
+            var cells = BulkImportService.ParseCsvLine(line);
+            string GetCell(params string[] names)
+            {
+                for (int idx = 0; idx < headers.Count && idx < cells.Count; idx++)
+                {
+                    if (names.Any(n => headers[idx].Equals(n, StringComparison.OrdinalIgnoreCase)))
+                        return cells[idx].Trim();
+                }
+                return string.Empty;
+            }
+
+            var model = GetCell("Model", "ModelName");
+            var serial = GetCell("SerialNumber", "Serial");
+            var tag = GetCell("AssetTag", "Tag");
+            var type = GetCell("Type", "Category");
+            var brand = GetCell("Brand");
+            var location = GetCell("Location", "LocationRoom");
+            var vendor = GetCell("Vendor");
+            var costRaw = GetCell("PurchaseCost", "CostPKR", "Cost");
+            var statusRaw = GetCell("Status");
+            var plantRaw = GetCell("PlantId", "Plant", "PlantCode");
+
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                errors.Add(new { row = rowNumber, field = "Model", message = "Model is required." });
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(serial))
+            {
+                errors.Add(new { row = rowNumber, field = "SerialNumber", message = "SerialNumber is required." });
+                continue;
+            }
+
+            decimal cost = 0;
+            if (!string.IsNullOrWhiteSpace(costRaw) &&
+                (!decimal.TryParse(costRaw, NumberStyles.Any, CultureInfo.InvariantCulture, out cost) || cost < 0))
+            {
+                errors.Add(new { row = rowNumber, field = "PurchaseCost", message = "PurchaseCost must be a non-negative number." });
+                continue;
+            }
+
+            var resolvedStatus = AssetStatus.InStock;
+            if (!string.IsNullOrWhiteSpace(statusRaw))
+            {
+                if (!Enum.TryParse<AssetStatus>(statusRaw.Replace(" ", ""), true, out resolvedStatus))
+                {
+                    errors.Add(new { row = rowNumber, field = "Status", message = $"Invalid status '{statusRaw}'." });
+                    continue;
+                }
+            }
+
+            var resolvedTag = string.IsNullOrWhiteSpace(tag)
+                ? $"AST-{DateTime.UtcNow.Year}-{Random.Shared.Next(10000, 99999)}"
+                : tag;
+            var resolvedPlant = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, null, plantRaw);
+
+            if (await _db.Assets.IgnoreQueryFilters().AnyAsync(a => a.PlantId == resolvedPlant && a.AssetTag == resolvedTag) ||
+                importedAssets.Any(a => a.PlantId == resolvedPlant && a.AssetTag == resolvedTag))
+            {
+                errors.Add(new { row = rowNumber, field = "AssetTag", message = $"Duplicate AssetTag '{resolvedTag}'." });
+                continue;
+            }
+
+            var newAsset = new Asset
+            {
+                AssetTag = resolvedTag,
+                SerialNumber = serial,
+                Type = string.IsNullOrWhiteSpace(type) ? "Server" : type,
+                Brand = brand,
+                Model = model,
+                PlantId = resolvedPlant,
+                Location = string.IsNullOrWhiteSpace(location) ? "Main Facility" : location,
+                Vendor = string.IsNullOrWhiteSpace(vendor) ? null : vendor,
+                Status = resolvedStatus,
+                PurchaseDate = DateTime.UtcNow,
+                PurchaseCost = cost
+            };
+            _db.Assets.Add(newAsset);
+            importedAssets.Add(newAsset);
+        }
+
+        if (importedAssets.Count > 0)
+        {
+            await _db.SaveChangesAsync();
+            var auditPlant = importedAssets[0].PlantId;
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Bulk Imported Assets", "Asset", importedAssets[0].Id, auditPlant,
+                $"Imported {importedAssets.Count} asset(s) from CSV ({errors.Count} row(s) skipped)");
+            await _db.SaveChangesAsync();
+        }
+
+        return Ok(new
+        {
+            importedCount = importedAssets.Count,
+            skippedCount = errors.Count,
+            totalRows,
+            errors,
+            importedAssets
+        });
     }
 
     [HttpPost("{id}/issue")]
@@ -158,12 +332,24 @@ public class AssetsController : ControllerBase
             return NotFound(new { error = $"Asset '{id}' not found." });
         }
 
-        if (int.TryParse(request.EmployeeId, out int empId) &&
-            await _db.Employees.AnyAsync(e => e.Id == empId))
+        Employee? employee = null;
+        if (!string.IsNullOrWhiteSpace(request.EmployeeId))
         {
-            asset.AssignedEmployeeId = empId;
+            if (int.TryParse(request.EmployeeId, out int empId))
+            {
+                employee = await _db.Employees.FirstOrDefaultAsync(e => e.Id == empId);
+            }
+            if (employee == null)
+            {
+                employee = await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeNumber == request.EmployeeId);
+            }
+        }
+        if (employee == null)
+        {
+            return BadRequest(new { error = $"Employee '{request.EmployeeId}' not found at this facility." });
         }
 
+        asset.AssignedEmployeeId = employee.Id;
         asset.Status = AssetStatus.InUse;
         if (!string.IsNullOrWhiteSpace(request.Notes))
         {
@@ -175,7 +361,7 @@ public class AssetsController : ControllerBase
         ControllerHelpers.QueueAuditLog(
             _db, _currentUser,
             "Issued Asset", "Asset", asset.Id, asset.PlantId,
-            $"Issued asset {asset.AssetTag} to employee '{request.EmployeeId}'");
+            $"Issued asset {asset.AssetTag} to {employee.Name} ({employee.EmployeeNumber})");
         await _db.SaveChangesAsync();
 
         return Ok(asset);
@@ -198,6 +384,15 @@ public class AssetsController : ControllerBase
         if (existingAsset == null)
         {
             return NotFound(new { error = $"Asset with id or tag '{id}' not found." });
+        }
+
+        if (updatedAsset.PurchaseCost < 0)
+        {
+            return BadRequest(new { error = "Purchase Cost must be a non-negative number." });
+        }
+        if (updatedAsset.PurchaseCost > 100000000)
+        {
+            return BadRequest(new { error = "Purchase Cost cannot exceed 100,000,000 PKR." });
         }
 
         if (!string.IsNullOrWhiteSpace(updatedAsset.Model))
@@ -232,6 +427,15 @@ public class AssetsController : ControllerBase
             existingAsset.CustomSpecifications = updatedAsset.CustomSpecifications;
         existingAsset.Status = updatedAsset.Status;
 
+        if (existingAsset.RackId.HasValue)
+        {
+            var (rackOk, rackStatus, rackError) = await ValidateRackPlacementAsync(existingAsset, existingAsset.Id);
+            if (!rackOk)
+            {
+                return StatusCode(rackStatus, new { error = rackError });
+            }
+        }
+
         await _db.SaveChangesAsync();
 
         ControllerHelpers.QueueAuditLog(
@@ -244,6 +448,7 @@ public class AssetsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> DeleteAsset(string id)
     {
         Asset? asset = null;
@@ -262,10 +467,66 @@ public class AssetsController : ControllerBase
             return NotFound(new { error = $"Asset with id or tag '{id}' not found." });
         }
 
+        var tag = asset.AssetTag;
+        var model = asset.Model;
+        var plantId = asset.PlantId;
+        var assetId = asset.Id;
         _db.Assets.Remove(asset);
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Deleted Asset", "Asset", assetId, plantId,
+            $"Deleted asset {tag} ({model})");
         await _db.SaveChangesAsync();
 
         return NoContent();
+    }
+
+    private async Task<(bool Ok, int StatusCode, string? Error)> ValidateRackPlacementAsync(Asset candidate, int? excludeAssetId)
+    {
+        if (!candidate.RackId.HasValue) return (true, 200, null);
+
+        var rack = await _db.Racks.IgnoreQueryFilters().FirstOrDefaultAsync(r => r.Id == candidate.RackId.Value);
+        if (rack == null)
+        {
+            return (false, StatusCodes.Status400BadRequest, $"Referenced rack '{candidate.RackId.Value}' does not exist.");
+        }
+
+        double unitStart = candidate.RackUnitStart ?? 1.0;
+        double unitHeight = candidate.RackUnitHeight ?? 1.0;
+        if (unitStart < 1.0 || unitHeight <= 0)
+        {
+            return (false, StatusCodes.Status400BadRequest, "Rack unit start must be >= 1.0U and unit height must be > 0.");
+        }
+
+        double candStart = Math.Round(unitStart, 1);
+        double candEnd = Math.Round(unitStart + unitHeight, 1);
+        if (candEnd > rack.UHeight + 1)
+        {
+            return (false, StatusCodes.Status400BadRequest, $"Asset extends to {candEnd}U, exceeding maximum rack height of {rack.UHeight}U.");
+        }
+
+        string candidateFace = string.IsNullOrWhiteSpace(candidate.RackFace) ? "front" : candidate.RackFace.Trim().ToLowerInvariant();
+        var peers = await _db.Assets
+            .IgnoreQueryFilters()
+            .Where(a => a.RackId == candidate.RackId.Value && (!excludeAssetId.HasValue || a.Id != excludeAssetId.Value))
+            .ToListAsync();
+
+        foreach (var peer in peers)
+        {
+            if (!peer.RackUnitStart.HasValue || !peer.RackUnitHeight.HasValue) continue;
+            string peerFace = string.IsNullOrWhiteSpace(peer.RackFace) ? "front" : peer.RackFace.Trim().ToLowerInvariant();
+            if (!peerFace.Equals(candidateFace, StringComparison.OrdinalIgnoreCase)) continue;
+
+            double existStart = Math.Round(peer.RackUnitStart.Value, 1);
+            double existEnd = Math.Round(peer.RackUnitStart.Value + peer.RackUnitHeight.Value, 1);
+            if (Math.Max(candStart, existStart) < Math.Min(candEnd, existEnd))
+            {
+                return (false, StatusCodes.Status409Conflict,
+                    $"Collision detected with {peer.AssetTag} occupying U{existStart} to U{existEnd} on {candidateFace} face.");
+            }
+        }
+
+        return (true, 200, null);
     }
 }
 

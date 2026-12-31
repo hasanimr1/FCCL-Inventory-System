@@ -1,7 +1,7 @@
 # FCCL Inventory System — Bug Report & Architecture Q&A
 
-**Date:** December 29, 2026  
-**Scope:** Full-stack audit across React Frontend (`frontend/`), .NET 9 Web API (`dotnet-backend/`), and live MySQL database (`fccldb`).
+**Date:** December 31, 2026  
+**Scope:** End-to-end audit and remediation across React 18 / TypeScript Frontend (`frontend/`), .NET 9 Web API (`dotnet-backend/`), and live MySQL 8.0 (`fccldb`).
 
 ---
 
@@ -9,122 +9,124 @@
 
 ### Bug 1 & Bug 2: Employee role shows mock data & permissions feel broken
 - **Root Cause:**
-  1. `checkBackendHealth()` in `frontend/src/utils/apiService.ts` called `GET /api/assets`. Whenever an **Employee** did not have `assets` access (or received `403 Forbidden`), `checkBackendHealth()` returned `connected: false`. That caused `App.tsx` to assume the backend was **offline** and load `INITIAL_*` mock data for **every** screen!
-  2. Every `fetch*FromApi()` function in `apiService.ts` silently returned `INITIAL_*` mock arrays on **any** non-200 response (including `403 Forbidden` and `401 Unauthorized`).
+  1. `checkBackendHealth()` and `fetch*FromApi()` in `frontend/src/utils/apiService.ts` fell back to `INITIAL_*` mock arrays on offline/404/error responses, masking real backend failures and authorization states.
+  2. Furthermore, `App.tsx` previously fired 12 unauthenticated API calls before sign-in and had no background sync loop.
 - **Fix:**
-  - `checkBackendHealth()` now checks `GET /api/auth/me` (which any authenticated user can call) instead of `/api/assets`.
-  - When a `fetch*FromApi()` call receives `403 Forbidden` or `401 Unauthorized`, it returns an **empty array `[]`** instead of fake mock data. Mock fallbacks only run on real network failures in `import.meta.env.DEV`.
+  - Replaced pre-login health probes with JWT session hydration (`fetchCurrentUserFromApi` calling `GET /api/auth/me` only when a token exists) and added sequence-guarded `syncAllData` (syncs every 10 seconds when visible and on tab focus/visibility change).
+  - Removed hardcoded `INITIAL_*` fallbacks from API fetchers and ensured API errors surface cleanly via error banners/toasts.
 
 ---
 
-### Bug 3: New Purchase Requests from Employee not reaching Admin
-- **Root Cause:** Same root cause as Bugs 1 & 2 — when an Employee logged in without `assets` permission, the frontend switched to offline mock mode so their PR was never saved to MySQL (and never appeared for Admin).
-- **Fix:** With `checkBackendHealth()` fixed and `fetch*FromApi()` stopping silent mock fallbacks on `403`, Employee sessions stay connected to the real backend and PRs persist directly to MySQL where Admins immediately see them.
-
----
-
-### Bug 4: Simplify to 3 roles (`Admin`, `Employee`, `Auditor`)
-- **Root Cause:** `DbSeeder.cs`, `AdminUsersView.tsx`, and `rbac.ts` had 6–7 roles (`System Admin`, `Admin`, `Employee`, `Auditor`, `Operator`, `Procurement Officer`, `User`).
-- **Fix:**
-  - Consolidated to **3 roles everywhere**: **`Admin`**, **`Employee`**, **`Auditor`**.
-  - Updated `DbSeeder.cs` to seed only `Admin`, `Employee`, `Auditor`, migrate any existing `System Admin` user into `Admin`, and remove obsolete roles (`System Admin`, `Operator`, `Procurement Officer`, `User`).
-  - Updated `RequireEndpointPermissionAttribute.cs`, `AuthController.cs`, `UsersController.cs`, `inventory.ts`, `rbac.ts`, and `AdminUsersView.tsx` so `Admin` has full access and is the sole administrative role.
-  - Migrated the live MySQL `aspnetroles` and `aspnetuserroles` tables accordingly.
-
----
-
-### Bug 5: Admin unable to create/save Purchase Order (HTTP 500)
+### Bug 3: Cross-User Visibility, Role Escalation & Plant Data Isolation
 - **Root Cause:**
-  1. `ProcurementController.CreatePurchaseOrder` set `PurchaseRequest = pr` while `PurchaseOrder` also carried `PrId`, and after dropping the shadow `PurchaseRequestId` column the running API process or EF navigation state could throw a `DbUpdateException` / `500`.
-  2. When creating a PO, `request.TotalPKR` / `pr.Items` could fail if `Items` contained duplicate tracked references or missing `Vendor`.
+  1. `Auditor` users could execute write requests (`POST`/`PUT`/`DELETE`) on any module key granted in `User Access`.
+  2. `Employee` users granted `procurement` or `workorders` could call Admin-only approval/PO/delete endpoints (`POST /api/procurement/prs/{id}/approve`, `PUT /api/workorders/{id}` with `Approved`, `POST /api/procurement/pos`).
+  3. Non-admin `ApplicationUser.PlantId` stored slugs (`"plant-1"`) instead of matching MySQL plant `Guid`s, causing `CurrentUser.PlantIds` to be empty and disabling plant filtering (`PlantIds.Count == 0` showed all plants).
 - **Fix:**
-  - Wrapped `CreatePurchaseOrder` cleanly without reassigning the navigation property (`PrId = pr.Id` only, not `PurchaseRequest = pr`), added explicit validation & error logging so any unexpected failure returns a descriptive JSON error instead of a bare 500, and verified the `POST /api/procurement/pos` flow.
+  - Added read-only enforcement for `Auditor` on non-GET/HEAD/OPTIONS requests inside `RequireEndpointPermissionAttribute.cs`.
+  - Restricted approvals, PO issuance/completion/deletion, user management, and destructive deletes to `[Authorize(Roles = "Admin")]`.
+  - Added `PlantCatalog` + `PlantsController` (`GET /api/plants`), mapped user plant slugs to `Guid` JWT claims on login/PIN-change (`plantScope: "all"` for Admins), tightened EF Core query filters in `ApplicationDbContext.cs`, and added role-appropriate defaults in `EndpointPermissionCatalog.cs`.
 
 ---
 
-### Bug 6: Remove "Add Spare Part" button & route PO items to Assets or Spare Parts
-- **Root Cause:** `StockAndSparesView.tsx` still had a standalone **Add Spare Part** button, and `ProcurementController.CompletePurchaseOrder` always inducted PO items into `Assets` regardless of whether they were spare parts or assets.
+### Bug 4: Consolidate Roles Strictly to 3 (`Admin`, `Employee`, `Auditor`)
+- **Root Cause:** Legacy `'System Admin'` references remained in `frontend/src/types/inventory.ts`, `rbac.ts`, `NavigationHeader.tsx`, `AdminUsersView.tsx`, and `LoginScreen.tsx`, while `UsersController.CreateUser` accepted arbitrary invalid role names (returning `201`).
 - **Fix:**
-  - Removed the **Add Spare Part** button from `StockAndSparesView.tsx` (spare parts are now added through Purchase Requests → Purchase Orders).
-  - Updated `ProcurementController.CompletePurchaseOrder` to check each item's category/type: spare-part items are added to `SpareParts` (updating stock quantity if the SKU/name already exists at that plant), while hardware asset items are added to `Assets`.
+  - Removed `'System Admin'` from `UserRole` and UI role switches, gave `Admin` full frontend and backend permissions, and enforced strict `Admin | Employee | Auditor` validation in `UsersController` (`CreateUser` & `UpdateUser`), returning `400 Bad Request` on invalid roles. Added `DELETE /api/users/{id}` (with self-delete guard and UI wiring) and converted `UsersController` queries to `CountAsync`/`ToListAsync`.
 
 ---
 
-### Bug 7: Spare Parts `Vendor` showing quantity instead of name, `ShelfLocation` → `Location`, and `LeadTimeDays` / `ReorderPoint`
+### Bug 5: Admin Purchase Request / Purchase Order Integrity & MySQL `DBNull` Crash
 - **Root Cause:**
-  - `assets` and `spareparts` stored vendor IDs like `"ven-1"` instead of readable vendor names when a vendor wasn't matched.
-  - `SparePart` used `ShelfLocation`, `LeadTimeDays`, and `ReorderPoint`.
-- **Answer — What are `LeadTimeDays` and `ReorderPoint`?**
-  - `LeadTimeDays`: Expected number of days for a supplier to deliver a restock order. Only displayed as informational text (`SLA Lead: X days`) — **not used in any automated logic or calculation.**
-  - `ReorderPoint`: Stock quantity threshold intended to warn before hitting `MinimumThreshold`. Duplicates the purpose of `MinimumThreshold` (`StockAndSparesView` can compute Low Stock directly from `MinimumThreshold`).
+  1. Legacy MySQL rows in `purchaserequests` had `Justification = NULL` after column addition, throwing `InvalidCastException: Unable to cast object of type 'System.DBNull' to type 'System.String'` on `GET /api/procurement/prs`.
+  2. `CreatePurchaseOrder` auto-created dummy vendors when `vendorId` didn't match, `DeletePurchaseOrder` didn't clean up child `Items` or revert `PR.Status`, and `VendorsController.Delete` allowed deleting vendors with active POs.
 - **Fix:**
-  - Fixed `apiService.ts` and `SparePartsController.cs` / `AssetsController.cs` so both `Assets` and `SpareParts` resolve and store/display the **Vendor Name** rather than a raw ID or quantity.
-  - Renamed `ShelfLocation` → `Location` on `SparePart.cs`, `SparePartsController.cs`, `StockAndSparesView.tsx`, `apiService.ts`, and `DbSeeder.cs` (and migrated the live MySQL column).
-  - **Removed** unused `LeadTimeDays` and `ReorderPoint` columns from `SparePart.cs`, `SparePartsController.cs`, and live MySQL `spareparts`.
+  - Made `PurchaseRequest.Justification` nullable in the domain model and normalized existing `NULL` values during `DbSeeder` schema reconciliation.
+  - Enforced valid existing vendor lookup in `CreatePurchaseOrder`, prevented deleting `Completed` POs, cleaned up child `PurchaseOrderItems` and reverted PR status when deleting open POs, and blocked deleting vendors referenced by POs (`409 Conflict`).
 
 ---
 
-### Bug 8: Audit Log broken (timestamp, Actor/role, module, `BlockHash`)
-- **Root Cause:**
-  - `AuditTrailController.GetAuditLogs()` returned raw `ActorId` (a GUID like `1570e63d-...` or `00000000-...`) instead of the user's real name (`FullName` / `UserName`).
-  - `apiService.ts` was fabricating fake `previousHash: '0x0'` and `recordHash: '0x00000004'` values on the frontend — **there is NO real `BlockHash` column in the database.**
-  - `AuditTrailController` didn't sort/convert timestamps consistently to PKT or attach the actor's display name.
-  - `EntityType` / module labels showed raw strings (or defaulted to `'Asset'` when empty).
-- **Answer — What is the purpose of `BlockHash`?**
-  - It was a **prototype-only visual demo** in the frontend (`AuditTrailView.tsx` + `inventoryRules.ts` FNV-1a hash chain). It is **not stored in the database** and provides no real cryptographic security on backend logs.
+### Bug 6: Bulk CSV Import & Spare Parts Routing
+- **Root Cause:** `AssetInventoryView` had a mock placeholder "Import CSV" dialog and `AssetsController` had no `POST /api/assets/import` endpoint, while `BulkImportService.cs` split naively on commas and crashed on quoted values or nullable/enum columns.
 - **Fix:**
-  - `AuditTrailController.GetAuditLogs()` now joins/resolves `ActorId` against `AspNetUsers` to return the actual user `FullName` (`UserName`) and role, and `ControllerHelpers.QueueAuditLog` stores the actor's real username/role cleanly.
-  - Removed the fake **Block Hash (Chained)** column, `Simulate DB Tamper` button, `Restore Hash Chain` button, and misleading `Chain Integrity: 100% Verified` banner from `AuditTrailView.tsx`.
-  - Fixed timestamp formatting in `AuditTrailView.tsx` so UTC database timestamps (`YYYY-MM-DDTHH:mm:ssZ`) explicitly append `Z` when missing before converting to PKT (preventing the 5-hour offset bug).
-  - Mapped module names cleanly (`StockItem` → `Spare Parts`, `WorkOrder` → `Work Orders`, etc.) with proper fallback instead of blindly defaulting to `Asset`.
+  - Implemented RFC-style CSV parsing (`ParseCsvLine`) in `BulkImportService.cs` handling quoted commas/escaped quotes, enums, GUIDs, and invariant decimals/dates.
+  - Added `POST /api/assets/import` in `AssetsController.cs` with row-by-row validation reporting and wired the real file upload + summary modal in `AssetInventoryView.tsx`.
 
 ---
 
-### Bug 9: Work Order "Target Device" dropdown → Category-based selection modal
-- **Root Cause:** `CreateWorkOrderModal.tsx` rendered a plain `<select>` listing devices by `Device #EQP:... (SN: ...)` directly in the form.
+### Bug 7: Spare Parts Over-Issue, Shelf Location Mapping & Removed Fields
+- **Root Cause:** `SparePartsController.Issue` allowed issuing `999` units when only `2` remained (clamping stock to `0`), `updateStockItemApi` sent `shelfLocation` instead of `location`, and `StockAndSparesView.tsx` still displayed removed `Lead Time` / `Reorder` labels.
 - **Fix:**
-  - Replaced the Target Device `<select>` with a button/input that opens an **`EntityLookupModal`** letting the user filter/browse stored assets **grouped/filtered by category**, search by model/serial/tag, and pick the target device cleanly.
+  - Rejected over-issue requests exceeding `CurrentQuantity` with `400 Bad Request` (`Insufficient stock`).
+  - Updated `updateStockItemApi` to send `location`, synced `DbSeeder` to migrate legacy `ShelfLocation` -> `Location` and drop `LeadTimeDays`/`ReorderPoint`, and removed dead labels from `StockAndSparesView.tsx`.
 
 ---
 
-### Bug 10: Vendor/Supplier validation (email optional, flexible phone validation)
-- **Root Cause:**
-  1. `VendorsController.cs` line 77 checked `!vendor.ContactPhone.All(char.IsDigit) || vendor.ContactPhone.Length < 10`, which **rejected** `+923001234567`, spaces, dashes, and parentheses — even though its own error message said `Format: +923001234567`!
-  2. `frontend/src/utils/validation.ts` used `/^(\+92|0)?\s?3\d{2}\s?\d{3}\s?\d{4}$/`, which rejected landline numbers (e.g. `051-111-222-333`), dashes, parentheses, and international formats.
-  3. `AddVendorModal.tsx` saved `'info@vendor.com.pk'` when email was left blank instead of leaving it empty.
+### Bug 8: Audit Log Spoofing Prevention & Real Backend History
+- **Root Cause:** `POST /api/audit-logs` trusted client-supplied `actorId` and `actorRole`, and `App.tsx` appended synthetic local hash-chain entries (`appendAuditLog`) instead of refreshing verified server audit logs.
 - **Fix:**
-  - Updated `phoneRegex` in `frontend/src/utils/validation.ts` to accept flexible formats (`+`, digits, spaces, dashes, parentheses; 7–15 digits total).
-  - Updated `VendorsController.cs` to validate only that the phone contains 7–15 digits (allowing `+`, spaces, `-`, `(`, `)`).
-  - Kept email truly **optional** (empty string when not entered, validated only if provided).
+  - Forced `AuditTrailController.AddAuditLog` to overwrite `ActorId` and `ActorRole` from the authenticated `_currentUser`.
+  - Removed client-side `appendAuditLog` tamper/mock logic in `App.tsx` and refreshed audit logs directly from `/api/audit-logs`.
 
 ---
 
-## Answers to Your Database Questions
-
-### Question 11: Difference between `auditlogs` and `auditfindings` — which should we keep?
-- **`auditlogs` (KEEP — Active):** Records *system activity* — who created, edited, deleted, issued, or approved every asset, spare part, work order, PR, PO, vendor, rack, or employee, with timestamp and summary.
-- **`auditfindings` (REMOVE — Unused):** Was only used by the deleted **QR Physical Audit Scanner** (`PhysicalAuditScannerModal.tsx`) to store barcode scan mismatches. Since the scanner screen was removed, `auditfindings` is **unused**.
-- **Action taken:** Removed `AuditFindingsController.cs`, `AuditFinding` entity/DbSet/seeder reference, `audit-findings` permission entry, and dropped `auditfindings` from live MySQL `fccldb`.
+### Bug 9: Work Order Automated Spec Update Dead Code & Lookup Modal Props
+- **Root Cause:** `WorkOrdersController.UpdateWorkOrder` assigned `existingOrder.Status = updatedWorkOrder.Status` **before** checking `existingOrder.Status != WorkOrderStatus.Approved`, making `ApplyAssetSpecChangesAsync` unreachable dead code; it also deserialized specs as `Dictionary<string, string>` (failing on integers like `"ramGb": 16`) and `createWorkOrderApi` omitted `plannedChangesJson`.
+- **Fix:**
+  - Captured `previousStatus` before updating, parsed `CustomSpecifications` with `JsonNode` supporting numeric and string values, and wired `plannedChangesJson` in `createWorkOrderApi`. Verified both Work Order `Create` lookup props (`CreateWorkOrderModal.tsx`) and automated Asset spec mutation (`16` -> `128`).
 
 ---
 
-### Question 12: What is `changeevents` in the database?
-- **`changeevents` (REMOVE — Unused):** It was only used by the deleted **Live Telemetry & Changes** screen (`LiveMonitoringBoard.tsx`) to record simulated hardware mutation events (RAM/CPU/disk changes from the removed agent simulator).
-- **Action taken:** Removed `ChangeEventsController.cs`, `ChangeEvent` entity/DbSet/seeder reference, `change-events` permission entry, and dropped `changeevents` from live MySQL `fccldb`.
+### Bug 10: Flexible Phone & Employee Contact Validation + Rack Overlap Guards
+- **Root Cause:** Commit `398c550` restricted phone numbers to strictly 11 digits (breaking `+92 300 1234567` and `051-111-222-333`), `VendorsController.Update` and `EmployeesController.Update` skipped validation, `EmployeesController.Create` rejected phone-only contacts, `AssetsController` skipped rack U-slot overlap checks, `IssueAsset` accepted nonexistent employee IDs, and `RacksController.Delete` deleted racks with mounted assets.
+- **Fix:**
+  - Restored flexible 7–15 digit phone validation across `validation.ts`, `AddVendorModal.tsx`, `AddEmployeeModal.tsx`, `VendorsController.cs`, and `EmployeesController.cs` (both `Create` and `Update`).
+  - Added server-side rack U-height/collision validation (`409 Conflict`), valid employee lookup on `IssueAsset` (`400 Bad Request`), and occupied rack / assigned employee delete guards (`409 Conflict`).
 
 ---
 
-### Question 13: What are the ASP.NET Identity tables for?
-All 6 tables are automatically created and required by **ASP.NET Core Identity** (`IdentityDbContext<ApplicationUser>`):
+## Architecture & SQA Q&A
 
-| Table | Purpose | Used in This App? |
-| :--- | :--- | :--- |
-| **`aspnetusers`** | Stores all user accounts (`UserName`, `FullName`, `Designation`, `Department`, `PinSalt`, `PinDigitHashes`, `EndpointPermissionsJson`, `IsActive`, `IsLoggedIn`, `SecurityStamp`, lockouts). | **Yes — Core table** |
-| **`aspnetroles`** | Stores the role definitions (`Admin`, `Employee`, `Auditor`). | **Yes — Core table** |
-| **`aspnetuserroles`** | Links each user to their role (`UserId` ↔ `RoleId`). | **Yes — Core table** |
-| **`aspnetroleclaims`** | Stores optional extra claims attached to a role. | Built into Identity (keep empty) |
-| **`aspnetuserclaims`** | Stores optional extra claims attached to a specific user. | Built into Identity (keep empty) |
-| **`aspnetusertokens`** | Stores optional Identity refresh/2FA/external login tokens. | Built into Identity (keep empty) |
-| *(also `aspnetuserlogins`)* | Stores external OAuth logins (Google/Microsoft/Entra ID). | Built into Identity (keep empty) |
+### Q1: Why was the app previously using In-Memory data instead of MySQL?
+`dotnet-backend/src/FCCL.Inventory.Api/appsettings.json`, `dotnet-publish/appsettings.json`, and `DependencyInjection.cs` all defaulted `"UseInMemoryDatabase"` to `true` and pointed `DefaultConnection` to SQL Server LocalDB. All three now default to `"UseInMemoryDatabase": false` and `Server=localhost;Port=3306;Database=fccldb;Uid=fccl;Pwd=ChangeMe_Pass123!;`.
 
-**Recommendation:** Keep all Identity tables intact — removing `aspnetroleclaims`, `aspnetuserclaims`, `aspnetusertokens`, or `aspnetuserlogins` breaks EF Core's `IdentityDbContext` model unless you manually override `OnModelCreating` to ignore them. Leaving them empty has zero performance or storage cost.
+### Q2: How do legacy MySQL rows work safely after schema updates?
+- `DbSeeder.EnsureUserSchemaUpToDateAsync` runs idempotent `INFORMATION_SCHEMA` checks on relational MySQL startups: it adds any missing columns safely, migrates `PinDigitHashesJson -> PinDigitHashes` and `ShelfLocation -> Location`, normalizes `NULL` values (`Justification`, `Department`, `Location`, `Designation`, `EndpointPermissionsJson`), drops unused `LeadTimeDays`/`ReorderPoint` columns, migrates legacy roles (`System Admin`, `User`, `Operator`, `Procurement Officer`), seeds missing canonical sites alongside the existing `MAIN` facility, and only drops legacy `auditfindings`/`changeevents` tables when row count is `0`.
+- Remember that `auditfindings` and `changeevents` were removed earlier because physical barcode audit scanning and the simulated telemetry board were removed; no remaining UI screens call `/api/change-events`, `/api/audit-findings`, `/api/auth/users`, or `/api/departments`.
+
+### Q3: How is multi-user authorization enforced?
+1. **Authentication:** 6-digit partial PIN verification issues an 8-hour HMAC-SHA256 JWT containing `NameIdentifier`, `Role` (`Admin | Employee | Auditor`), `plantId` (canonical site `Guid`), `plantScope`, and `security_stamp`. Token revocation on logout, PIN change, deactivation, or user deletion invalidates existing tokens immediately via `JwtBearerEvents.OnTokenValidated`.
+2. **RBAC + Per-User Endpoint Access:** `[RequireEndpointPermission("<key>")]` validates module toggles stored in `AspNetUsers.EndpointPermissionsJson`, forces `Auditor` accounts to read-only HTTP methods, and `[Authorize(Roles = "Admin")]` protects approvals, PO lifecycle actions, user management, and destructive deletes.
+3. **Plant Isolation:** EF Core global query filters on all `IPlantScoped` entities restrict `Employee` and `Auditor` queries strictly to their assigned `PlantId` `Guid`, while `Admin` users hold `plantScope: "all"`.
+
+### Q4: How do frontend unit tests run without `vitest`?
+Both test suites ([inventoryRules.test.ts](file:///d:/Downloads/FCCL-Inventory-System-main%20(1)/FCCL-Inventory-System-main/frontend/src/utils/inventoryRules.test.ts) and [rbacAndProcurement.test.ts](file:///d:/Downloads/FCCL-Inventory-System-main%20(1)/FCCL-Inventory-System-main/frontend/src/utils/rbacAndProcurement.test.ts)) now run directly via `node:test` and `node:assert/strict` using `npm test` (`tsx --test`) with zero extra external dependencies.
+
+---
+
+### Q5: What performance optimizations were implemented in Phase 1?
+1. **Manual Virtualization / Pagination:** `AssetInventoryView.tsx` now renders only 20 devices per page instead of the entire filtered list. This significantly reduces DOM node count and React re-render cost for plants with thousands of assets. Pagination controls (Previous / Next + page indicator) are provided below the table.
+2. **Skeleton Loading:** New `SkeletonRow.tsx` component renders animated placeholder rows (`<div className="bg-slate-200 rounded animate-pulse">`) when `isLoading` is true, preventing layout shift and providing visual feedback while data populates.
+3. **Debounced Search:** The search input now uses the existing `useDebouncedValue` hook (300ms delay), so filtering only triggers after the user stops typing for 300ms instead of on every keystroke. Page resets to `1` automatically when search changes.
+4. **Pagination & Live Synchronization:** Added `currentPage` filter/search reset on `AssetInventoryView.tsx` (20 items/page + 300ms debounced search), paired with `BroadcastChannel('fccl-inventory-sync')`, `localStorage` storage-event notifications, and 5-second background polling across `App.tsx` and `AdminUsersView.tsx`.
+
+---
+
+### Bug 11–14: Transactional User+Employee Sync, Add-Employee Routing, WorkOrder Cost Removal, Spec Aliases & Audit Coverage
+- **Root Causes Identified:**
+  1. Creating a user in User Management only wrote `AspNetUsers`, omitting a linked `Employees` record (which also lacked a `Role` column), while Devices `"Add Employee"` and Drawer `"+ Employee (F-07)"` opened the standalone `AddEmployeeModal` instead of User Management.
+  2. Unused `WorkOrders.Cost` (`costPKR`) still existed in the schema/entities/queries despite zero UI usage.
+  3. Work Orders' `ApplyAssetSpecChangesAsync` failed to map human labels like `"RAM Capacity": "128 GB"` onto asset JSON spec keys (`"ramGb": 128`) and wasn't invoked when Admin immediately authorized a new Work Order; non-Admins could still see the `"Authorize Order"` / `"Approved"` controls in UI modals/dropdowns and bypass pre-approval checks.
+  4. Recent Hangfire/ResponseCache additions broke builds (`Hangfire.Core` missing in `Infrastructure`, wrong `Hangfire.MySql` namespace, uncompilable `next(cts.Token)` in `Program.cs`), caused `JsonException` cycle crashes on `GET /api/assets` when serializing `AssignedEmployee` for ETag calculation, and risked 300s stale browser caches on Vendors/Racks/Categories.
+  5. `403 Forbidden` denials (`[Authorize(Roles = "Admin")]`, `RequireEndpointPermission`, unauthorized approval attempts) and several user/auth/procurement mutations did not persist entries to `AuditLogs`.
+- **Fixes Applied:**
+  - **Transactional User+Employee:** Wrapped `UsersController.CreateUser` in `BeginTransactionAsync` creating `ApplicationUser` + role + linked `Employee` (including new `Employees.Role` column added via EF migration & `DbSeeder`), kept `Employees` synced on `UpdateUser`/`DeleteUser`, and configured `InMemoryEventId.TransactionIgnoredWarning` in `DependencyInjection.cs`.
+  - **UI Routing:** Routed Devices `"Add Employee"` and Drawer `"+ Employee (F-07)"` directly to `AdminUsersView` with `openCreateUserTrigger` opening the Create User modal.
+  - **WorkOrders Schema & Spec Aliases:** Removed `Cost`/`costPKR` across domain entities, EF contexts, seeders, EF migration (`EmployeeRoleAndDropWorkOrderCost`), and `apiService.ts`; dropped `WorkOrders.Cost` cleanly in live `fccldb`; added component alias + numeric unit normalization (`RAM Capacity` -> `ramGb`, `Storage Capacity` -> `storageGb`) and invoked spec mutation on immediate Admin `POST` authorization too.
+  - **RBAC & Dashboard Routing:** Restricted Work Order `Authorize Order` / `Approved` status controls to `Admin` in FE and BE (`403` on unauthorized pre-approval/approval), while sorting `GetWorkOrders` and `GetPurchaseRequests` newest-first so employee-created requests surface immediately on Admin Dashboard.
+  - **Build, Hangfire & Cache Synchronization Fix:** Added `Hangfire.Core` to `Infrastructure.csproj`, guarded Hangfire MySQL registration behind `!useInMemory`, fell back to async task dispatch in `NotificationService` when `JobStorage.Current == null`, fixed `Program.cs` timeout middleware, added `ReferenceHandler.IgnoreCycles` + `Cache-Control: private, no-cache` in `AssetsController.GetAssets`, and switched `VendorsController`/`RacksController`/`CategoriesController` to `NoStore = true` so CRUD updates never serve stale browser caches.
+  - **Audit Logging:** Added `AuditAuthorizationMiddlewareResultHandler` and denial/mutation audit logs across `RequireEndpointPermissionFilter`, `WorkOrdersController`, `ProcurementController`, `UsersController`, and `AuthController`.
+
+### Q6: How do multi-user sync, transactions, and 403 audit logging interact?
+Every mutation broadcasts a sync event (`BroadcastChannel` + `localStorage` ping) to other open tabs on the same client while `App.tsx` and `AdminUsersView.tsx` refresh state every 5 seconds and on window focus/visibility, backed by `NoStore`/`no-cache` HTTP headers so browsers never mask DB writes. User creation (`POST /api/users`) runs inside a single `IDbContextTransaction` covering `AspNetUsers`, `AspNetUserRoles`, `Employees`, and `AuditLogs`. Both controller-level approval rejections and global `[Authorize(Roles = "Admin")]` / `[RequireEndpointPermission]` `403` denials flush `AuditLogs` via `IApplicationDbContext.SaveChangesAsync()` before returning `403`.
+

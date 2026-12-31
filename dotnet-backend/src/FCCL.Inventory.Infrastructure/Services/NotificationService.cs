@@ -1,3 +1,4 @@
+using Hangfire;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Mail;
@@ -59,12 +60,22 @@ public class NotificationService : INotificationService
 
     public void NotifyEvent(string eventType, string title, string message, object? payload = null)
     {
-        // Fire-and-forget non-blocking execution so main API requests never hang
-        _ = Task.Run(async () =>
+        // Enqueue via Hangfire when persistent JobStorage is initialized; fall back safely in InMemory/test runs
+        if (JobStorage.Current != null)
         {
-            await SendWebhookAsync(eventType, title, message, payload);
-            await SendSmtpAsync(eventType, title, message);
-        });
+            BackgroundJob.Enqueue(() => SendNotificationsAsync(eventType, title, message, payload));
+        }
+        else
+        {
+            _ = Task.Run(() => SendNotificationsAsync(eventType, title, message, payload));
+        }
+    }
+
+    // Renamed and made public for Hangfire access
+    public async Task SendNotificationsAsync(string eventType, string title, string message, object? payload = null)
+    {
+        await SendWebhookAsync(eventType, title, message, payload);
+        await SendSmtpAsync(eventType, title, message);
     }
 
     private string? GetSetting(string envKey, string configPath)

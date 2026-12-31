@@ -4,10 +4,13 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Domain.Interfaces;
+using FCCL.Inventory.Infrastructure.Persistence;
 using FCCL.Inventory.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
 namespace FCCL.Inventory.Api.Controllers;
@@ -19,6 +22,7 @@ public class AuthController : ControllerBase
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _env;
+    private readonly IApplicationDbContext _db;
 
     private sealed record PinChallenge(string UserId, int[] Positions, DateTime ExpiresAt);
     private static readonly ConcurrentDictionary<string, PinChallenge> _challenges = new();
@@ -26,11 +30,65 @@ public class AuthController : ControllerBase
     public AuthController(
         UserManager<ApplicationUser> userManager,
         IConfiguration configuration,
-        IWebHostEnvironment env)
+        IWebHostEnvironment env,
+        IApplicationDbContext db)
     {
         _userManager = userManager;
         _configuration = configuration;
         _env = env;
+        _db = db;
+    }
+
+    private async Task RecordAuthAuditAsync(ApplicationUser user, string role, string action, string summary)
+    {
+        try
+        {
+            var plantId = await ResolveUserPlantGuidAsync(user);
+            if (plantId == Guid.Empty)
+            {
+                var fallback = await _db.Plants.IgnoreQueryFilters().FirstOrDefaultAsync();
+                plantId = fallback?.Id ?? Guid.Empty;
+            }
+            if (plantId == Guid.Empty) return;
+
+            _db.AuditLogs.Add(new AuditLog
+            {
+                ActorId = user.Id,
+                ActorRole = string.IsNullOrWhiteSpace(role) ? "System" : role,
+                Timestamp = DateTime.UtcNow,
+                Action = action,
+                EntityType = "Authentication",
+                EntityId = 0,
+                PlantId = plantId,
+                ChangeSummary = summary
+            });
+            await _db.SaveChangesAsync();
+        }
+        catch
+        {
+            // Authentication responses must not fail if audit log write encounters an error
+        }
+    }
+
+    private async Task<Guid> ResolveUserPlantGuidAsync(ApplicationUser user)
+    {
+        if (Guid.TryParse(user.PlantId, out var parsed) && parsed != Guid.Empty &&
+            await _db.Plants.IgnoreQueryFilters().AnyAsync(p => p.Id == parsed))
+        {
+            return parsed;
+        }
+
+        var def = PlantCatalog.FindDefinition(user.PlantId);
+        if (def != null)
+        {
+            var matched = await _db.Plants.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(p => p.Code == def.Code || p.Id == def.DefaultId)
+                ?? (def.Slug == "plant-1" ? await _db.Plants.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Code == "MAIN") : null);
+            if (matched != null) return matched.Id;
+        }
+
+        var first = await _db.Plants.IgnoreQueryFilters().FirstOrDefaultAsync();
+        return first?.Id ?? Guid.Empty;
     }
 
     private async Task<ApplicationUser?> FindUserByIdentifierAsync(string identifier)
@@ -46,27 +104,19 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> LookupUser([FromQuery] string userId)
     {
         var user = await FindUserByIdentifierAsync(userId);
-        if (user == null)
+        if (user == null || !user.IsActive)
             return Ok(new { found = false });
-
-        var roles = await _userManager.GetRolesAsync(user);
-        var primaryRole = roles.FirstOrDefault(r => r == "Admin")
-            ?? roles.FirstOrDefault(r => r == "Auditor")
-            ?? "Employee";
 
         var isLocked = user.LockedUntil.HasValue && user.LockedUntil.Value > DateTime.UtcNow;
 
+        // Expose only minimal non-sensitive identity confirmation prior to login
         return Ok(new
         {
             found = true,
             userId = user.UserName,
             fullName = user.FullName,
-            designation = user.Designation,
-            department = user.Department,
-            role = primaryRole,
             isActive = user.IsActive,
-            isLocked,
-            lockedUntil = user.LockedUntil
+            isLocked
         });
     }
 
@@ -165,11 +215,17 @@ public class AuthController : ControllerBase
 
         if (!allMatched)
         {
+            var failedRoles = await _userManager.GetRolesAsync(user);
+            var failedRole = failedRoles.FirstOrDefault(r => r == "Admin")
+                ?? failedRoles.FirstOrDefault(r => r == "Auditor")
+                ?? "Employee";
+
             user.FailedAttempts += 1;
             if (user.FailedAttempts >= 3)
             {
                 user.LockedUntil = DateTime.UtcNow.AddMinutes(15);
                 await _userManager.UpdateAsync(user);
+                await RecordAuthAuditAsync(user, failedRole, "Account Locked", $"Account {user.UserName} locked for 15 minutes after 3 failed PIN attempts");
                 return StatusCode(423, new
                 {
                     success = false,
@@ -181,6 +237,7 @@ public class AuthController : ControllerBase
 
             await _userManager.UpdateAsync(user);
             var remaining = 3 - user.FailedAttempts;
+            await RecordAuthAuditAsync(user, failedRole, "Failed Login Attempt", $"Failed partial PIN login for {user.UserName} ({remaining} attempts remaining)");
             return Unauthorized(new
             {
                 success = false,
@@ -203,7 +260,9 @@ public class AuthController : ControllerBase
             ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
 
-        var jwt = GenerateJwtToken(user, roles);
+        await RecordAuthAuditAsync(user, primaryRole, "User Login", $"User {user.UserName} ({primaryRole}) signed in");
+
+        var jwt = await GenerateJwtTokenAsync(user, roles);
         var isAdminRole = roles.Contains("Admin");
         var endpointPermissions = isAdminRole
             ? EndpointPermissionCatalog.BuildAllAllowed()
@@ -241,6 +300,11 @@ public class AuthController : ControllerBase
             {
                 user.IsLoggedIn = false;
                 await _userManager.UpdateAsync(user);
+                var roles = await _userManager.GetRolesAsync(user);
+                var primaryRole = roles.FirstOrDefault(r => r == "Admin")
+                    ?? roles.FirstOrDefault(r => r == "Auditor")
+                    ?? "Employee";
+                await RecordAuthAuditAsync(user, primaryRole, "User Logout", $"User {user.UserName} signed out");
             }
         }
         return Ok(new { success = true });
@@ -280,6 +344,7 @@ public class AuthController : ControllerBase
         var primaryRole = roles.FirstOrDefault(r => r == "Admin")
             ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
+
         var isAdminRole = roles.Contains("Admin");
         var endpointPermissions = isAdminRole
             ? EndpointPermissionCatalog.BuildAllAllowed()
@@ -313,7 +378,11 @@ public class AuthController : ControllerBase
         if (request.Designation != null)
             user.Designation = request.Designation.Trim();
         if (!string.IsNullOrWhiteSpace(request.Location))
-            user.PlantId = request.Location.Trim();
+        {
+            var trimmedLoc = request.Location.Trim();
+            var def = PlantCatalog.FindDefinition(trimmedLoc);
+            user.PlantId = def != null ? def.Slug : trimmedLoc;
+        }
         if (request.Department != null)
             user.Department = request.Department.Trim();
 
@@ -323,6 +392,8 @@ public class AuthController : ControllerBase
         var primaryRole = roles.FirstOrDefault(r => r == "Admin")
             ?? roles.FirstOrDefault(r => r == "Auditor")
             ?? "Employee";
+
+        await RecordAuthAuditAsync(user, primaryRole, "Updated Profile", $"Updated profile for {user.UserName} (Plant: {user.PlantId}, Dept: {user.Department})");
 
         return Ok(new
         {
@@ -407,7 +478,11 @@ public class AuthController : ControllerBase
         await _userManager.UpdateAsync(user);
 
         var roles = await _userManager.GetRolesAsync(user);
-        var refreshedToken = GenerateJwtToken(user, roles);
+        var refreshedToken = await GenerateJwtTokenAsync(user, roles);
+        var primaryRole = roles.FirstOrDefault(r => r == "Admin")
+            ?? roles.FirstOrDefault(r => r == "Auditor")
+            ?? "Employee";
+        await RecordAuthAuditAsync(user, primaryRole, "Changed PIN", $"User {user.UserName} changed their 6-digit login PIN");
 
         return Ok(new
         {
@@ -431,7 +506,7 @@ public class AuthController : ControllerBase
         return selected;
     }
 
-    private string GenerateJwtToken(ApplicationUser user, IList<string> roles)
+    private async Task<string> GenerateJwtTokenAsync(ApplicationUser user, IList<string> roles)
     {
         var secretKey = _configuration["Jwt:Key"];
         if (string.IsNullOrWhiteSpace(secretKey) || secretKey.Length < 32)
@@ -450,9 +525,39 @@ public class AuthController : ControllerBase
             new Claim(JwtRegisteredClaimNames.Sub, user.Id),
             new Claim(ClaimTypes.NameIdentifier, user.Id),
             new Claim(ClaimTypes.Name, user.UserName!),
-            new Claim("plantId", user.PlantId),
+            new Claim("plantSlug", user.PlantId),
             new Claim("security_stamp", user.SecurityStamp ?? string.Empty)
         };
+
+        if (roles.Contains("Admin") || user.PlantId.Equals("all", StringComparison.OrdinalIgnoreCase))
+        {
+            claims.Add(new Claim("plantScope", "all"));
+            claims.Add(new Claim("plantId", user.PlantId));
+        }
+        else
+        {
+            Guid resolvedPlantGuid = Guid.Empty;
+            if (Guid.TryParse(user.PlantId, out var parsedGuid) && parsedGuid != Guid.Empty)
+            {
+                resolvedPlantGuid = parsedGuid;
+            }
+            else
+            {
+                var def = PlantCatalog.FindDefinition(user.PlantId);
+                if (def != null)
+                {
+                    var dbPlant = await _db.Plants
+                        .FirstOrDefaultAsync(p => p.Code == def.Code || p.Id == def.DefaultId)
+                        ?? (def.Slug == "plant-1" ? await _db.Plants.FirstOrDefaultAsync(p => p.Code == "MAIN") : null);
+                    resolvedPlantGuid = dbPlant?.Id ?? def.DefaultId;
+                }
+            }
+
+            if (resolvedPlantGuid != Guid.Empty)
+            {
+                claims.Add(new Claim("plantId", resolvedPlantGuid.ToString()));
+            }
+        }
 
         foreach (var role in roles)
             claims.Add(new Claim(ClaimTypes.Role, role));

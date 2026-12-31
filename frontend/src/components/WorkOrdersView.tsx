@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   WorkOrder,
   WorkOrderStatus,
-  WorkOrderPriority,
   Asset,
   Plant,
   PlantId,
@@ -10,8 +9,9 @@ import {
   Employee,
   Vendor,
   AuditLog,
+  UserRole,
 } from '../types/inventory.ts';
-import { CreateWorkOrderModal, CreateItemCategoryModal } from './forms/index.ts';
+import { CreateWorkOrderModal, CreateItemCategoryModal, ConfirmDialog } from './forms/index.ts';
 import { formatPKT, getDeviceNumber } from '../utils/inventoryRules.ts';
 import {
   Wrench,
@@ -22,6 +22,7 @@ import {
   User,
   Filter,
   Search,
+  Trash2,
 } from 'lucide-react';
 
 interface WorkOrdersViewProps {
@@ -29,8 +30,10 @@ interface WorkOrdersViewProps {
   assets: Asset[];
   plants: Plant[];
   selectedPlant: PlantId | 'all';
-  onAddWorkOrder: (order: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'>) => void;
+  onAddWorkOrder: (order: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'> & { code?: string }) => void;
   onUpdateStatus: (orderId: string, status: WorkOrderStatus) => void;
+  onDeleteWorkOrder?: (orderId: string) => Promise<void> | void;
+  currentRole?: UserRole;
   itemCategories?: ItemCategory[];
   employees?: Employee[];
   vendors?: Vendor[];
@@ -45,6 +48,8 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   selectedPlant,
   onAddWorkOrder,
   onUpdateStatus,
+  onDeleteWorkOrder,
+  currentRole = 'Admin',
   itemCategories = [],
   employees = [],
   vendors = [],
@@ -55,15 +60,11 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [deleteTargetOrder, setDeleteTargetOrder] = useState<WorkOrder | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Form states
-  const [newTitle, setNewTitle] = useState('');
-  const [newAssetId, setNewAssetId] = useState(assets[0]?.id || '');
-  const [newTech, setNewTech] = useState('Muhammad Tariq');
-  const [newPriority, setNewPriority] = useState<WorkOrderPriority>('High');
-  const [newAuthChange, setNewAuthChange] = useState('RAM Upgrade from 16GB to 32GB');
-  const [newNotes, setNewNotes] = useState('');
-
+  const isAdmin = currentRole === 'Admin';
   const scopedOrders = workOrders.filter((wo) => {
     if (selectedPlant !== 'all' && wo.plantId !== selectedPlant) return false;
     if (statusFilter !== 'all' && wo.status !== statusFilter) return false;
@@ -78,24 +79,6 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
     }
     return true;
   });
-
-  const handleCreateOrder = (e: React.FormEvent) => {
-    e.preventDefault();
-    const asset = assets.find((a) => a.id === newAssetId) || assets[0];
-    onAddWorkOrder({
-      title: newTitle,
-      assetId: asset.id,
-      assetTag: asset.assetTag,
-      assignedResponsiblePerson: newTech,
-      plantId: asset.plantId,
-      status: 'New',
-      priority: newPriority,
-      workType: 'Maintenance',
-      reporterName: newTech,
-      completionNotes: newNotes || undefined,
-    });
-    setIsAddModalOpen(false);
-  };
 
   return (
     <div className="space-y-6">
@@ -244,25 +227,40 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
                   <span className="text-[10px] text-slate-400 font-mono">
                     {formatPKT(order.createdAt)}
                   </span>
 
-                  <select
-                    value={order.status}
-                    onChange={(e) => onUpdateStatus(order.id, e.target.value as WorkOrderStatus)}
-                    className="border border-slate-300 rounded px-2 py-1 font-semibold text-xs bg-white text-slate-800 focus:outline-none"
-                  >
-                    <option value="New">New</option>
-                    <option value="Approved">Approved</option>
-                    <option value="Assigned">Assigned</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="On Hold">On Hold</option>
-                    <option value="Resolved">Resolved</option>
-                    <option value="Closed">Closed</option>
-                    <option value="Reopened">Reopened</option>
-                  </select>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={order.status}
+                      disabled={!isAdmin && order.status === 'Approved'}
+                      title={!isAdmin && order.status === 'Approved' ? 'Approved work orders can only be modified by Admin' : 'Update work order status'}
+                      onChange={(e) => onUpdateStatus(order.id, e.target.value as WorkOrderStatus)}
+                      className="border border-slate-300 rounded px-2 py-1 font-semibold text-xs bg-white text-slate-800 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+                    >
+                      <option value="New">New</option>
+                      <option value="Approved" disabled={!isAdmin}>Approved</option>
+                      <option value="Assigned">Assigned</option>
+                      <option value="In Progress">In Progress</option>
+                      <option value="On Hold">On Hold</option>
+                      <option value="Resolved">Resolved</option>
+                      <option value="Closed">Closed</option>
+                      <option value="Reopened">Reopened</option>
+                    </select>
+                    {isAdmin && onDeleteWorkOrder && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTargetOrder(order)}
+                        aria-label={`Delete work order ${order.workOrderNumber}`}
+                        className="p-1.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                        title="Delete work order"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -276,6 +274,7 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
       <CreateWorkOrderModal
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
+        currentRole={currentRole}
         unapprovedOrders={workOrders.filter((w) => w.status === 'New' || w.status === 'Open' || w.status === 'In Progress')}
         assets={assets}
         itemCategories={itemCategories}
@@ -297,6 +296,33 @@ export const WorkOrdersView: React.FC<WorkOrdersViewProps> = ({
         existingCategories={itemCategories}
         auditLogs={auditLogs}
         onSaveCategory={(cat, origCode) => onSaveCategory && onSaveCategory(cat, origCode)}
+      />
+
+      <ConfirmDialog
+        isOpen={deleteTargetOrder !== null}
+        title="Delete Work Order"
+        message={deleteError ? deleteError : `Delete work order ${deleteTargetOrder?.workOrderNumber} ("${deleteTargetOrder?.title}")?`}
+        confirmLabel="Delete"
+        dismissLabel="Cancel"
+        variant="warning"
+        isProcessing={isDeleting}
+        onConfirm={async () => {
+          if (!deleteTargetOrder || !onDeleteWorkOrder) return;
+          setIsDeleting(true);
+          setDeleteError(null);
+          try {
+            await onDeleteWorkOrder(deleteTargetOrder.id);
+            setDeleteTargetOrder(null);
+          } catch (err) {
+            setDeleteError(err instanceof Error ? err.message : 'Failed to delete work order.');
+          } finally {
+            setIsDeleting(false);
+          }
+        }}
+        onDismiss={() => {
+          setDeleteTargetOrder(null);
+          setDeleteError(null);
+        }}
       />
     </div>
   );

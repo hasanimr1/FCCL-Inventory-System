@@ -6,6 +6,7 @@ import {
   Shield,
   Edit3,
   Power,
+  Trash2,
   Unlock,
   Bell,
   ChevronLeft,
@@ -27,6 +28,7 @@ import {
   updateUserApi,
   updateUserStatusApi,
   resetUserPinApi,
+  deleteUserApi,
   fetchNotificationLogsApi,
   fetchUserPermissionsMatrixApi,
   toggleUserEndpointPermissionApi,
@@ -40,6 +42,9 @@ import { UserRole } from '../types/inventory.ts';
 interface AdminUsersViewProps {
   currentRole: UserRole;
   currentUsername: string;
+  openCreateUserTrigger?: number;
+  syncSignal?: number;
+  onUsersMutated?: () => void;
 }
 
 const ROLE_OPTIONS = ['Admin', 'Employee', 'Auditor'];
@@ -47,8 +52,11 @@ const ROLE_OPTIONS = ['Admin', 'Employee', 'Auditor'];
 export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   currentRole,
   currentUsername,
+  openCreateUserTrigger = 0,
+  syncSignal = 0,
+  onUsersMutated,
 }) => {
-  const isSystemAdmin = currentRole === 'Admin' || currentRole === 'System Admin';
+  const isAdmin = currentRole === 'Admin';
 
   const [users, setUsers] = useState<ManagedUserRecord[]>([]);
   const [page, setPage] = useState(1);
@@ -74,6 +82,15 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   // Notification Logs Drawer/Section
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<NotificationDeliveryRecord[]>([]);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const logs = await fetchNotificationLogsApi();
+      setNotifications(logs);
+    } catch (err) {
+      setBanner({ type: 'error', text: 'Failed to load notification logs.' });
+    }
+  }, []);
 
   // Endpoint Access Control Matrix
   const [activeSection, setActiveSection] = useState<'users' | 'permissions'>('users');
@@ -104,6 +121,8 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     nextStatus: 'Active' | 'Inactive';
     unlock?: boolean;
   } | null>(null);
+  const [deleteTargetUser, setDeleteTargetUser] = useState<ManagedUserRecord | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
 
   const loadUsers = useCallback(
     async (signal?: AbortSignal) => {
@@ -134,7 +153,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         if (!signal?.aborted) setIsLoading(false);
       }
     },
-    [debouncedSearch, roleFilter, statusFilter, loggedInOnly, page, pageSize]
+    [debouncedSearch, roleFilter, statusFilter, loggedInOnly, page, pageSize, syncSignal]
   );
 
   useEffect(() => {
@@ -147,10 +166,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     setPage(1);
   }, [debouncedSearch, roleFilter, statusFilter, loggedInOnly]);
 
-  const loadNotifications = async () => {
-    const list = await fetchNotificationLogsApi();
-    setNotifications(list);
-  };
+  const lastCreateTriggerRef = React.useRef(0);
 
   const loadPermissionsMatrix = useCallback(async (signal?: AbortSignal) => {
     setIsLoadingPermissions(true);
@@ -171,11 +187,29 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (openCreateUserTrigger > 0 && openCreateUserTrigger !== lastCreateTriggerRef.current && isAdmin) {
+      lastCreateTriggerRef.current = openCreateUserTrigger;
+      setActiveSection('users');
+      setEditingUser(null);
+      setFormUsername('');
+      setFormFullName('');
+      setFormDesignation('');
+      setFormRole('Employee');
+      setFormDepartment('IT Infrastructure');
+      setFormPlantId('plant-1');
+      setFormStatus('Active');
+      setFormPin('');
+      setFormError(null);
+      setIsModalOpen(true);
+    }
+  }, [openCreateUserTrigger, isAdmin]);
+
+  useEffect(() => {
     if (activeSection !== 'permissions') return;
     const controller = new AbortController();
     loadPermissionsMatrix(controller.signal);
     return () => controller.abort();
-  }, [activeSection, loadPermissionsMatrix]);
+  }, [activeSection, syncSignal, loadPermissionsMatrix]);
 
   const handleToggleEndpoint = async (user: ManagedUserRecord, endpointKey: string, nextAllowed: boolean) => {
     const busyId = `${user.id}:${endpointKey}`;
@@ -200,6 +234,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     try {
       const updated = await toggleUserEndpointPermissionApi(user.id, endpointKey, nextAllowed);
       setPermissionUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+      onUsersMutated?.();
       const sectionLabel = permissionCatalog.find((ep) => ep.key === endpointKey)?.label || endpointKey;
       setBanner({
         type: 'success',
@@ -240,6 +275,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     try {
       const updated = await updateUserEndpointPermissionsApi(user.id, nextMap);
       setPermissionUsers((prev) => prev.map((u) => (u.id === user.id ? updated : u)));
+      onUsersMutated?.();
       setBanner({
         type: 'success',
         text: `${allowAll ? 'Allowed all' : 'Removed all'} access for ${user.fullName}.`,
@@ -345,6 +381,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       }
       setIsModalOpen(false);
       await loadUsers();
+      onUsersMutated?.();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to save user.');
     } finally {
@@ -365,6 +402,7 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
           : `User "${target.user.username}" set to ${target.nextStatus}.`,
       });
       await loadUsers();
+      onUsersMutated?.();
     } catch (err) {
       setBanner({
         type: 'error',
@@ -373,13 +411,33 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
     }
   };
 
-  if (!isSystemAdmin) {
+  const executeDeleteUser = async () => {
+    if (!deleteTargetUser) return;
+    setIsDeletingUser(true);
+    try {
+      await deleteUserApi(deleteTargetUser.id);
+      setBanner({ type: 'success', text: `User "${deleteTargetUser.username}" deleted.` });
+      setDeleteTargetUser(null);
+      await loadUsers();
+      onUsersMutated?.();
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to delete user.',
+      });
+      setDeleteTargetUser(null);
+    } finally {
+      setIsDeletingUser(false);
+    }
+  };
+
+  if (!isAdmin) {
     return (
       <div className="p-8 bg-white border border-rose-200 rounded-xl text-center space-y-2">
         <Shield className="w-8 h-8 text-rose-500 mx-auto" />
         <h2 className="text-sm font-bold text-slate-900">Restricted Admin Area</h2>
         <p className="text-xs text-slate-600">
-          User &amp; Role Management is restricted to System Administrators.
+          User &amp; Role Management is restricted to Administrators.
         </p>
       </div>
     );
@@ -899,6 +957,17 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
                               <span>{u.status === 'Inactive' ? 'Activate' : 'Deactivate'}</span>
                             </button>
                           )}
+
+                          {!isSelf && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargetUser(u)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1102,6 +1171,19 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         variant="warning"
         onConfirm={executeStatusConfirm}
         onDismiss={() => setStatusConfirmTarget(null)}
+      />
+
+      {/* Delete User Confirmation */}
+      <ConfirmDialog
+        isOpen={deleteTargetUser !== null}
+        title="Confirm User Deletion"
+        message={`Permanently delete user "${deleteTargetUser?.fullName}" (${deleteTargetUser?.username})?`}
+        confirmLabel="Delete"
+        dismissLabel="Cancel"
+        variant="warning"
+        isProcessing={isDeletingUser}
+        onConfirm={executeDeleteUser}
+        onDismiss={() => setDeleteTargetUser(null)}
       />
     </div>
   );

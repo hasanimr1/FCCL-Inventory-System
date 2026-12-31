@@ -25,8 +25,17 @@ public class CurrentUser : ICurrentUser
     public string Role =>
         _httpContextAccessor.HttpContext?.User?.FindFirst(ClaimTypes.Role)?.Value ?? string.Empty;
 
+    public bool IsAuthenticated =>
+        _httpContextAccessor.HttpContext?.User?.Identity?.IsAuthenticated == true;
+
     public bool IsSystemAdmin =>
         Role.Equals("Admin", StringComparison.OrdinalIgnoreCase);
+
+    public bool HasAllPlantAccess =>
+        IsSystemAdmin ||
+        (_httpContextAccessor.HttpContext?.User?.Claims
+            .Any(c => c.Type.Equals("plantScope", StringComparison.OrdinalIgnoreCase) &&
+                      c.Value.Equals("all", StringComparison.OrdinalIgnoreCase)) ?? false);
 
     public IReadOnlySet<Guid> PlantIds
     {

@@ -66,6 +66,31 @@ public static class EndpointPermissionCatalog
         return All.ToDictionary(d => d.Key, _ => true, StringComparer.OrdinalIgnoreCase);
     }
 
+    public static Dictionary<string, bool> BuildDefaultsForRole(string role)
+    {
+        var map = All.ToDictionary(d => d.Key, _ => false, StringComparer.OrdinalIgnoreCase);
+        if (role.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            return BuildAllAllowed();
+        }
+        if (role.Equals("Employee", StringComparison.OrdinalIgnoreCase))
+        {
+            map["workorders"] = true;
+            map["procurement"] = true;
+        }
+        else if (role.Equals("Auditor", StringComparison.OrdinalIgnoreCase))
+        {
+            map["assets"] = true;
+            map["workorders"] = true;
+            map["procurement"] = true;
+            map["spare-parts"] = true;
+            map["racks"] = true;
+            map["vendors"] = true;
+            map["audit-logs"] = true;
+        }
+        return map;
+    }
+
     public static bool HasPermission(ApplicationUser user, string endpointKey)
     {
         var map = ParsePermissions(user.EndpointPermissionsJson);

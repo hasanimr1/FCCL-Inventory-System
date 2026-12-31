@@ -130,6 +130,7 @@ export interface Employee {
   department: string;
   plantId: PlantId;
   designation: string;
+  role?: string;
   email: string;
   phone: string;
   status: 'Active' | 'On Leave' | 'Terminated';
@@ -168,7 +169,6 @@ export interface WorkOrder {
   workPerformed?: string;
   partsUsed?: { partId: string; quantity: number }[];
   timeSpentHours?: number;
-  costPKR?: number;
   vendorId?: string;
   completionNotes?: string;
   completedAt?: string;
@@ -235,7 +235,7 @@ export interface AuditLog {
   changesSummary: string;
 }
 
-export type UserRole = 'System Admin' | 'Admin' | 'Employee' | 'Auditor';
+export type UserRole = 'Admin' | 'Employee' | 'Auditor';
 
 export interface UserAccount {
   id: string;

@@ -1,4 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { phoneRegex } from './validation.ts';
+
+const expect = <T,>(actual: T) => ({
+  toBe: (expected: T) => assert.strictEqual(actual, expected),
+  toBeDefined: () => assert.notStrictEqual(actual, undefined),
+});
 import {
   createPartialCredential,
   verifyPartialPassword,
@@ -116,22 +123,73 @@ describe('Partial Password Authentication', () => {
    ========================================================================== */
 
 describe('RBAC Enforcement', () => {
-  it('System Admin and Admin have PR approval and PO generation authority', () => {
-    expect(authorizeAction('System Admin', 'APPROVE_PURCHASE_REQUEST').authorized).toBe(true);
+  it('Admin has PR approval, PO generation, and user management authority', () => {
     expect(authorizeAction('Admin', 'APPROVE_PURCHASE_REQUEST').authorized).toBe(true);
-    expect(authorizeAction('System Admin', 'GENERATE_PURCHASE_ORDER').authorized).toBe(true);
+    expect(authorizeAction('Admin', 'GENERATE_PURCHASE_ORDER').authorized).toBe(true);
+    expect(authorizeAction('Admin', 'MANAGE_USERS').authorized).toBe(true);
+    expect(authorizeAction('Admin', 'VIEW_AUDIT_TRAIL').authorized).toBe(true);
   });
 
-  it('Employee and Auditor cannot approve PRs or generate POs', () => {
+  it('Employee and Auditor cannot approve PRs, approve work orders, or generate POs', () => {
     expect(authorizeAction('Employee', 'APPROVE_PURCHASE_REQUEST').authorized).toBe(false);
+    expect(authorizeAction('Employee', 'APPROVE_WORK_ORDER').authorized).toBe(false);
     expect(authorizeAction('Employee', 'GENERATE_PURCHASE_ORDER').authorized).toBe(false);
     expect(authorizeAction('Auditor', 'APPROVE_PURCHASE_REQUEST').authorized).toBe(false);
+    expect(authorizeAction('Auditor', 'APPROVE_WORK_ORDER').authorized).toBe(false);
+    expect(authorizeAction('Admin', 'APPROVE_WORK_ORDER').authorized).toBe(true);
   });
 
-  it('tab navigation permissions', () => {
+  it('WorkOrder contract has no costPKR field and Employee supports role', () => {
+    const wo: import('../types/inventory.ts').WorkOrder = {
+      id: 'wo-1',
+      workOrderNumber: 'WO-2026-001',
+      title: 'Inspect Switch',
+      plantId: 'plant-1',
+      priority: 'Medium',
+      createdAt: '2026-12-30T00:00:00Z',
+      status: 'New',
+    };
+    expect('costPKR' in wo).toBe(false);
+
+    const emp: import('../types/inventory.ts').Employee = {
+      id: '1',
+      employeeNumber: 'FCCL-0002',
+      name: 'Test Employee',
+      department: 'IT',
+      plantId: 'plant-1',
+      designation: 'Engineer',
+      role: 'Employee',
+      email: '',
+      phone: '',
+      status: 'Active',
+      assignedAssetTags: [],
+    };
+    expect(emp.role).toBe('Employee');
+  });
+
+  it('tab navigation permissions obey both role defaults and endpointPermissions', () => {
     expect(canAccessTab('Employee', 'overview')).toBe(true);
     expect(canAccessTab('Employee', 'assets')).toBe(false);
     expect(canAccessTab('Auditor', 'audit')).toBe(true);
+    expect(canAccessTab('Employee', 'assets', { assets: true, procurement: false })).toBe(true);
+    expect(canAccessTab('Employee', 'procurement', { assets: true, procurement: false })).toBe(false);
+    expect(canAccessTab('Employee', 'users', { assets: true })).toBe(false);
+    expect(canAccessTab('Admin', 'users', {})).toBe(true);
+  });
+});
+
+describe('Phone Validation Contract', () => {
+  it('accepts local, +92, and landline formats with 7–15 digits', () => {
+    expect(phoneRegex.test('0300 1234567')).toBe(true);
+    expect(phoneRegex.test('+92 300 1234567')).toBe(true);
+    expect(phoneRegex.test('051-111-222-333')).toBe(true);
+    expect(phoneRegex.test('051-289-4000')).toBe(true);
+  });
+
+  it('rejects too-short, too-long, or non-phone strings', () => {
+    expect(phoneRegex.test('123')).toBe(false);
+    expect(phoneRegex.test('1234567890123456')).toBe(false);
+    expect(phoneRegex.test('abc-1234567')).toBe(false);
   });
 });
 

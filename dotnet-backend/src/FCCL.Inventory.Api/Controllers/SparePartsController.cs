@@ -25,11 +25,11 @@ public class SparePartsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
+    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct = default)
     {
         var query = _db.SpareParts.AsQueryable();
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var pageNum = page ?? 1;
         var pSize = pageSize ?? 20;
@@ -37,7 +37,7 @@ public class SparePartsController : ControllerBase
         var parts = await query
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(new {
             TotalCount = totalCount,
@@ -152,8 +152,15 @@ public class SparePartsController : ControllerBase
         var part = await FindPartAsync(id);
         if (part == null) return NotFound(new { error = $"Spare part '{id}' not found." });
         if (request.Quantity <= 0) return BadRequest(new { error = "Issue quantity must be positive." });
+        if (request.Quantity > part.CurrentQuantity)
+        {
+            return BadRequest(new
+            {
+                error = $"Insufficient stock for '{part.Name}' ({part.SKU}). Available: {part.CurrentQuantity}, requested: {request.Quantity}."
+            });
+        }
 
-        part.CurrentQuantity = Math.Max(0, part.CurrentQuantity - request.Quantity);
+        part.CurrentQuantity -= request.Quantity;
 
         int? relatedAssetId = null;
         if (!string.IsNullOrWhiteSpace(request.AssetTag))

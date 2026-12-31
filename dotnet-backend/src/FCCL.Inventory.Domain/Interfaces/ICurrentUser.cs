@@ -6,4 +6,6 @@ public interface ICurrentUser
     string Role { get; }
     IReadOnlySet<Guid> PlantIds { get; }
     bool IsSystemAdmin { get; }
+    bool IsAuthenticated { get; }
+    bool HasAllPlantAccess { get; }
 }

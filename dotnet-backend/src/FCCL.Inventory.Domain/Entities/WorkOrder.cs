@@ -40,7 +40,6 @@ public class WorkOrder : IPlantScoped
     public string? WorkPerformed { get; set; }
     public string? PartsUsed { get; set; }
     public TimeSpan TimeSpent { get; set; }
-    public decimal Cost { get; set; }
 
     // JSON column to store hardware spec changes: List<HardwareChange>
     public string? PlannedChangesJson { get; set; }

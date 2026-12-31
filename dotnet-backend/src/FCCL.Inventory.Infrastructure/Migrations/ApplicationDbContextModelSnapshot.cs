@@ -38,12 +38,20 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<string>("Designation")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
                     b.Property<string>("Email")
                         .HasMaxLength(256)
                         .HasColumnType("varchar(256)");
 
                     b.Property<bool>("EmailConfirmed")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("EndpointPermissionsJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
 
                     b.Property<int>("FailedAttempts")
                         .HasColumnType("int");
@@ -54,6 +62,15 @@ namespace FCCL.Inventory.Infrastructure.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsLoggedIn")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<DateTime?>("LastActivityAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("LastLoginAt")
+                        .HasColumnType("datetime(6)");
 
                     b.Property<DateTime?>("LockedUntil")
                         .HasColumnType("datetime(6)");
@@ -81,7 +98,7 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("tinyint(1)");
 
-                    b.Property<string>("PinDigitHashesJson")
+                    b.Property<string>("PinDigitHashes")
                         .IsRequired()
                         .HasColumnType("longtext");
 
@@ -202,62 +219,6 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                     b.ToTable("Assets");
                 });
 
-            modelBuilder.Entity("FCCL.Inventory.Domain.Entities.AuditFinding", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("AssetTag")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("DiscrepancyType")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("ExpectedLocation")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("ExpectedStatus")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("Notes")
-                        .HasColumnType("longtext");
-
-                    b.Property<Guid>("PlantId")
-                        .HasColumnType("char(36)");
-
-                    b.Property<string>("ResolutionStatus")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<DateTime>("ScannedAt")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<string>("ScannedLocation")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("ScannedStatus")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("SessionId")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("PlantId");
-
-                    b.ToTable("AuditFindings");
-                });
-
             modelBuilder.Entity("FCCL.Inventory.Domain.Entities.AuditLog", b =>
                 {
                     b.Property<int>("Id")
@@ -303,76 +264,11 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                     b.Property<DateTime>("Timestamp")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<int?>("WorkOrderId")
-                        .HasColumnType("int");
-
                     b.HasKey("Id");
 
                     b.HasIndex("PlantId");
-
-                    b.HasIndex("WorkOrderId");
 
                     b.ToTable("AuditLogs");
-                });
-
-            modelBuilder.Entity("FCCL.Inventory.Domain.Entities.ChangeEvent", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<int?>("AssetId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("AssetTag")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("FieldChanged")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<bool>("IsAuthorized")
-                        .HasColumnType("tinyint(1)");
-
-                    b.Property<int?>("MatchedWorkOrderId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("NewValue")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("Notes")
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("OldValue")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<Guid>("PlantId")
-                        .HasColumnType("char(36)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("TechnicianAttributed")
-                        .HasColumnType("longtext");
-
-                    b.Property<DateTime>("TimestampUtc")
-                        .HasColumnType("datetime(6)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AssetId");
-
-                    b.HasIndex("MatchedWorkOrderId");
-
-                    b.HasIndex("PlantId");
-
-                    b.ToTable("ChangeEvents");
                 });
 
             modelBuilder.Entity("FCCL.Inventory.Domain.Entities.Employee", b =>
@@ -408,6 +304,10 @@ namespace FCCL.Inventory.Infrastructure.Migrations
 
                     b.Property<Guid>("PlantId")
                         .HasColumnType("char(36)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("longtext");
 
                     b.HasKey("Id");
 
@@ -504,9 +404,6 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
-                    b.Property<int?>("PurchaseRequestId")
-                        .HasColumnType("int");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("longtext");
@@ -525,7 +422,7 @@ namespace FCCL.Inventory.Infrastructure.Migrations
 
                     b.HasIndex("PlantId");
 
-                    b.HasIndex("PurchaseRequestId");
+                    b.HasIndex("PrId");
 
                     b.HasIndex("VendorId");
 
@@ -579,6 +476,13 @@ namespace FCCL.Inventory.Infrastructure.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Department")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("Justification")
+                        .HasColumnType("longtext");
 
                     b.Property<Guid>("PlantId")
                         .HasColumnType("char(36)");
@@ -673,8 +577,9 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                     b.Property<DateTime?>("LastRestocked")
                         .HasColumnType("datetime(6)");
 
-                    b.Property<int>("LeadTimeDays")
-                        .HasColumnType("int");
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasColumnType("longtext");
 
                     b.Property<int>("MinimumThreshold")
                         .HasColumnType("int");
@@ -686,14 +591,7 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                     b.Property<Guid>("PlantId")
                         .HasColumnType("char(36)");
 
-                    b.Property<int>("ReorderPoint")
-                        .HasColumnType("int");
-
                     b.Property<string>("SKU")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("ShelfLocation")
                         .IsRequired()
                         .HasColumnType("longtext");
 
@@ -810,10 +708,6 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                     b.Property<string>("AssignedResponsiblePersonId")
                         .HasColumnType("longtext");
 
-                    b.Property<decimal>("Cost")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
-
                     b.Property<DateTime>("DateReported")
                         .HasColumnType("datetime(6)");
 
@@ -826,6 +720,9 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                         .HasColumnType("longtext");
 
                     b.Property<string>("PartsUsed")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("PlannedChangesJson")
                         .HasColumnType("longtext");
 
                     b.Property<Guid>("PlantId")
@@ -1016,17 +913,6 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                     b.Navigation("Rack");
                 });
 
-            modelBuilder.Entity("FCCL.Inventory.Domain.Entities.AuditFinding", b =>
-                {
-                    b.HasOne("FCCL.Inventory.Domain.Entities.Plant", "Plant")
-                        .WithMany()
-                        .HasForeignKey("PlantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Plant");
-                });
-
             modelBuilder.Entity("FCCL.Inventory.Domain.Entities.AuditLog", b =>
                 {
                     b.HasOne("FCCL.Inventory.Domain.Entities.Plant", "Plant")
@@ -1034,35 +920,6 @@ namespace FCCL.Inventory.Infrastructure.Migrations
                         .HasForeignKey("PlantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.HasOne("FCCL.Inventory.Domain.Entities.WorkOrder", null)
-                        .WithMany("AuditLogs")
-                        .HasForeignKey("WorkOrderId");
-
-                    b.Navigation("Plant");
-                });
-
-            modelBuilder.Entity("FCCL.Inventory.Domain.Entities.ChangeEvent", b =>
-                {
-                    b.HasOne("FCCL.Inventory.Domain.Entities.Asset", "Asset")
-                        .WithMany()
-                        .HasForeignKey("AssetId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.HasOne("FCCL.Inventory.Domain.Entities.WorkOrder", "MatchedWorkOrder")
-                        .WithMany()
-                        .HasForeignKey("MatchedWorkOrderId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.HasOne("FCCL.Inventory.Domain.Entities.Plant", "Plant")
-                        .WithMany()
-                        .HasForeignKey("PlantId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Asset");
-
-                    b.Navigation("MatchedWorkOrder");
 
                     b.Navigation("Plant");
                 });
@@ -1088,7 +945,9 @@ namespace FCCL.Inventory.Infrastructure.Migrations
 
                     b.HasOne("FCCL.Inventory.Domain.Entities.PurchaseRequest", "PurchaseRequest")
                         .WithMany()
-                        .HasForeignKey("PurchaseRequestId");
+                        .HasForeignKey("PrId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.HasOne("FCCL.Inventory.Domain.Entities.Vendor", "Vendor")
                         .WithMany()
@@ -1279,11 +1138,6 @@ namespace FCCL.Inventory.Infrastructure.Migrations
             modelBuilder.Entity("FCCL.Inventory.Domain.Entities.SparePart", b =>
                 {
                     b.Navigation("Transactions");
-                });
-
-            modelBuilder.Entity("FCCL.Inventory.Domain.Entities.WorkOrder", b =>
-                {
-                    b.Navigation("AuditLogs");
                 });
 #pragma warning restore 612, 618
         }

@@ -24,11 +24,12 @@ public class VendorsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetAll([FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct = default)
     {
         var query = _db.Vendors.AsQueryable();
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var pageNum = page ?? 1;
         var pSize = pageSize ?? 20;
@@ -36,7 +37,7 @@ public class VendorsController : ControllerBase
         var vendors = await query
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(new {
             TotalCount = totalCount,
@@ -66,24 +67,51 @@ public class VendorsController : ControllerBase
         return Ok(vendor);
     }
 
+    private async Task<string?> ValidateVendorAsync(Vendor vendor, int? excludeId = null)
+    {
+        if (string.IsNullOrWhiteSpace(vendor.Name))
+            return "Vendor name is required.";
+
+        var phoneRaw = vendor.ContactPhone ?? string.Empty;
+        var phoneDigits = new string(phoneRaw.Where(char.IsDigit).ToArray());
+        var hasValidChars = phoneRaw.All(c => char.IsDigit(c) || c == '+' || c == '-' || c == ' ' || c == '(' || c == ')');
+        if (string.IsNullOrWhiteSpace(phoneRaw) || !hasValidChars || phoneDigits.Length < 7 || phoneDigits.Length > 15)
+        {
+            return "Please enter a valid contact phone number (7–15 digits, e.g. +92 300 1234567 or 051-111-222-333).";
+        }
+
+        if (!string.IsNullOrWhiteSpace(vendor.ContactEmail) &&
+            !System.Net.Mail.MailAddress.TryCreate(vendor.ContactEmail.Trim(), out _))
+        {
+            return "Invalid contact email format.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(vendor.Code))
+        {
+            var code = vendor.Code.Trim();
+            if (await _db.Vendors.AnyAsync(v => v.Code == code && (!excludeId.HasValue || v.Id != excludeId.Value)))
+            {
+                return $"Vendor code '{code}' already exists.";
+            }
+        }
+
+        return null;
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] Vendor vendor)
     {
-        if (string.IsNullOrWhiteSpace(vendor.Name))
-        {
-            return BadRequest(new { error = "Vendor name is required." });
-        }
-
-        var phoneDigits = new string((vendor.ContactPhone ?? string.Empty).Where(char.IsDigit).ToArray());
-        var hasValidChars = (vendor.ContactPhone ?? string.Empty).All(c => char.IsDigit(c) || c == '+' || c == '-' || c == ' ' || c == '(' || c == ')');
-        if (string.IsNullOrWhiteSpace(vendor.ContactPhone) || !hasValidChars || phoneDigits.Length != 11)
-        {
-            return BadRequest(new { error = "Contact phone number must contain exactly 11 digits (spaces are allowed)." });
-        }
-
         if (string.IsNullOrWhiteSpace(vendor.Code))
         {
             vendor.Code = $"VEN-{Random.Shared.Next(100, 999)}";
+        }
+        vendor.Code = vendor.Code.Trim();
+        vendor.Name = vendor.Name?.Trim() ?? string.Empty;
+
+        var validationError = await ValidateVendorAsync(vendor);
+        if (validationError != null)
+        {
+            return BadRequest(new { error = validationError });
         }
 
         _db.Vendors.Add(vendor);
@@ -111,18 +139,29 @@ public class VendorsController : ControllerBase
             return NotFound(new { error = $"Vendor with id '{id}' not found." });
         }
 
-        if (!string.IsNullOrWhiteSpace(updatedVendor.Code))
-            existingVendor.Code = updatedVendor.Code;
-        if (!string.IsNullOrWhiteSpace(updatedVendor.Name))
-            existingVendor.Name = updatedVendor.Name;
-        if (updatedVendor.ContactPerson != null)
-            existingVendor.ContactPerson = updatedVendor.ContactPerson;
-        if (updatedVendor.ContactEmail != null)
-            existingVendor.ContactEmail = updatedVendor.ContactEmail;
-        if (updatedVendor.ContactPhone != null)
-            existingVendor.ContactPhone = updatedVendor.ContactPhone;
-        if (updatedVendor.Address != null)
-            existingVendor.Address = updatedVendor.Address;
+        var candidate = new Vendor
+        {
+            Id = existingVendor.Id,
+            Code = string.IsNullOrWhiteSpace(updatedVendor.Code) ? existingVendor.Code : updatedVendor.Code.Trim(),
+            Name = updatedVendor.Name?.Trim() ?? existingVendor.Name,
+            ContactPerson = updatedVendor.ContactPerson ?? existingVendor.ContactPerson,
+            ContactEmail = updatedVendor.ContactEmail ?? existingVendor.ContactEmail,
+            ContactPhone = updatedVendor.ContactPhone ?? existingVendor.ContactPhone,
+            Address = updatedVendor.Address ?? existingVendor.Address
+        };
+
+        var validationError = await ValidateVendorAsync(candidate, existingVendor.Id);
+        if (validationError != null)
+        {
+            return BadRequest(new { error = validationError });
+        }
+
+        existingVendor.Code = candidate.Code;
+        existingVendor.Name = candidate.Name;
+        existingVendor.ContactPerson = candidate.ContactPerson;
+        existingVendor.ContactEmail = candidate.ContactEmail;
+        existingVendor.ContactPhone = candidate.ContactPhone;
+        existingVendor.Address = candidate.Address;
 
         await _db.SaveChangesAsync();
 
@@ -140,6 +179,7 @@ public class VendorsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(string id)
     {
         var vendor = await FindVendorAsync(id);
@@ -148,7 +188,30 @@ public class VendorsController : ControllerBase
             return NotFound(new { error = $"Vendor with id '{id}' not found." });
         }
 
+        bool hasLinkedPOs = await _db.PurchaseOrders
+            .IgnoreQueryFilters()
+            .AnyAsync(p => p.VendorId == vendor.Id);
+        if (hasLinkedPOs)
+        {
+            return Conflict(new
+            {
+                error = $"Cannot delete vendor '{vendor.Name}' ({vendor.Code}) because existing Purchase Orders reference it."
+            });
+        }
+
+        var vendorId = vendor.Id;
+        var vendorName = vendor.Name;
+        var vendorCode = vendor.Code;
         _db.Vendors.Remove(vendor);
+
+        var plantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser);
+        if (plantId != Guid.Empty)
+        {
+            ControllerHelpers.QueueAuditLog(
+                _db, _currentUser,
+                "Deleted Vendor", "Vendor", vendorId, plantId,
+                $"Deleted vendor \"{vendorName}\" ({vendorCode})");
+        }
         await _db.SaveChangesAsync();
 
         return NoContent();

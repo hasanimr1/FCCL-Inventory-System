@@ -41,8 +41,9 @@ import {
   Boxes,
   Server,
   FileCheck2,
+  Trash2,
 } from 'lucide-react';
-import { CreatePurchaseRequestModal, RegisterDeviceModal } from './forms/index.ts';
+import { CreatePurchaseRequestModal, RegisterDeviceModal, ConfirmDialog } from './forms/index.ts';
 
 interface PurchaseOrdersViewProps {
   purchaseRequests: PurchaseRequest[];
@@ -59,6 +60,8 @@ interface PurchaseOrdersViewProps {
   onAddPO: (po: PurchaseOrder, updatedPR: PurchaseRequest) => void;
   onUpdatePendingPO?: (po: PurchaseOrder) => Promise<void> | void;
   onCompletePO: (poId: string, skipAutoInduct?: boolean) => void;
+  onDeletePR?: (prId: string) => Promise<void> | void;
+  onDeletePO?: (poId: string) => Promise<void> | void;
   onRegisterAsset?: (asset: Omit<Asset, 'id' | 'liveStatus'>) => Promise<void> | void;
   onUpdateAsset?: (assetId: string, updatedFields: Partial<Asset>) => Promise<void> | void;
   onNavigateToAssets: () => void;
@@ -81,6 +84,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   onApprovePR,
   onAddPO,
   onCompletePO,
+  onDeletePR,
+  onDeletePO,
   onRegisterAsset,
   onUpdatePendingPO,
   onUpdateAsset,
@@ -96,6 +101,8 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
   const [selectedPRForPO, setSelectedPRForPO] = useState<PurchaseRequest | null>(null);
   const [poToInduct, setPoToInduct] = useState<PurchaseOrder | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'pr'; id: string; label: string } | { kind: 'po'; id: string; label: string } | null>(null);
+  const [isDeletingProc, setIsDeletingProc] = useState(false);
 
   useEffect(() => {
     if (initialSelectedPOId) {
@@ -446,24 +453,40 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
                       <span className="text-[11px] text-[#00783d] font-semibold flex items-center gap-1">
                         <FileCheck2 className="w-3.5 h-3.5" />
                         View Order Form
                       </span>
 
-                      {!isCompleted && canCompletePO && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCompletePOClick(po);
-                          }}
-                          className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded transition cursor-pointer flex items-center gap-1"
-                        >
-                          <PackageCheck className="w-3 h-3" />
-                          Mark Completed
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {!isCompleted && canCompletePO && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleCompletePOClick(po);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded transition cursor-pointer flex items-center gap-1"
+                          >
+                            <PackageCheck className="w-3 h-3" />
+                            Mark Completed
+                          </button>
+                        )}
+                        {!isCompleted && currentRole === 'Admin' && onDeletePO && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget({ kind: 'po', id: po.id, label: po.orderNo });
+                            }}
+                            className="p-1.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                            title="Delete Purchase Order"
+                            aria-label={`Delete PO ${po.orderNo}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
 
                       {isCompleted && (
                         <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
@@ -649,6 +672,18 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
                             <Check className="w-3.5 h-3.5" />
                             PO Generated ({pr.generatedPoId})
                           </span>
+                        )}
+
+                        {currentRole === 'Admin' && !isConverted && onDeletePR && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget({ kind: 'pr', id: pr.id, label: pr.prNumber })}
+                            className="p-1.5 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                            title="Delete Purchase Request"
+                            aria-label={`Delete PR ${pr.prNumber}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </div>
@@ -1109,6 +1144,37 @@ export const PurchaseOrdersView: React.FC<PurchaseOrdersViewProps> = ({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        title={deleteTarget?.kind === 'po' ? 'Delete Purchase Order' : 'Delete Purchase Request'}
+        message={`Permanently delete ${deleteTarget?.kind === 'po' ? 'Purchase Order' : 'Purchase Request'} ${deleteTarget?.label}?`}
+        confirmLabel="Delete"
+        dismissLabel="Cancel"
+        variant="warning"
+        isProcessing={isDeletingProc}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setIsDeletingProc(true);
+          try {
+            if (deleteTarget.kind === 'po' && onDeletePO) {
+              await onDeletePO(deleteTarget.id);
+            } else if (deleteTarget.kind === 'pr' && onDeletePR) {
+              await onDeletePR(deleteTarget.id);
+            }
+            setFeedbackBanner({ type: 'success', message: `${deleteTarget.label} deleted.` });
+          } catch (err) {
+            setFeedbackBanner({
+              type: 'error',
+              message: err instanceof Error ? err.message : 'Delete failed.',
+            });
+          } finally {
+            setIsDeletingProc(false);
+            setDeleteTarget(null);
+          }
+        }}
+        onDismiss={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

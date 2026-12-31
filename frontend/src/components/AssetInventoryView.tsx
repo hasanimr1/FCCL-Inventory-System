@@ -12,14 +12,18 @@ import {
   PurchaseOrder,
   ItemCategory,
   AuditLog,
+  UserRole,
 } from '../types/inventory.ts';
 import { formatPKR, checkRackCollision, getDeviceNumber, formatDeviceName } from '../utils/inventoryRules.ts';
+import { bulkImportAssetsApi, BulkImportResult } from '../utils/apiService.ts';
 import { DeviceStatusDonut } from './DeviceStatusDonut.tsx';
+import { SkeletonRow } from './SkeletonRow.tsx';
+import { useDebouncedValue } from '../utils/useDebouncedValue.ts';
 import {
   RegisterDeviceModal,
   CreateItemCategoryModal,
-  AddEmployeeModal,
   IssueDeviceModal,
+  ConfirmDialog,
 } from './forms/index.ts';
 import {
   Search,
@@ -42,6 +46,7 @@ import {
   Users,
   UserCheck,
   ChevronDown,
+  Trash2,
 } from 'lucide-react';
 
 interface AssetInventoryViewProps {
@@ -56,9 +61,13 @@ interface AssetInventoryViewProps {
   selectedPlant: PlantId | 'all';
   onAddAsset: (asset: Omit<Asset, 'id' | 'liveStatus'>) => Promise<void> | void;
   onUpdateAsset?: (assetId: string, updatedFields: Partial<Asset>) => Promise<void> | void;
+  onDeleteAsset?: (assetId: string) => Promise<void> | void;
+  onAssetsImported?: () => Promise<void> | void;
+  currentRole?: UserRole;
   onUpdateAssetStatus: (assetId: string, status: AssetLifecycleStatus) => void;
   onAssignAsset: (assetId: string, employeeId: string) => void;
   onSaveCategory?: (category: ItemCategory, originalCode?: string) => Promise<void> | void;
+  onOpenAddEmployee?: () => void;
   onSaveEmployee?: (employee: Omit<Employee, 'id' | 'assignedAssetTags'>, editingId?: string) => Promise<void> | void;
   onSimulateHeartbeat?: (assetId: string) => void;
   onSimulateDisconnect?: (assetId: string) => void;
@@ -77,10 +86,14 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   selectedPlant,
   onAddAsset,
   onUpdateAsset,
+  onDeleteAsset,
+  onAssetsImported,
+  currentRole = 'Admin',
   onUpdateAssetStatus,
   onAssignAsset,
   onSaveCategory,
-  onSaveEmployee,
+  onOpenAddEmployee,
+  onSaveEmployee: _onSaveEmployee,
   onSimulateHeartbeat,
   onSimulateDisconnect,
   onSimulateHardwareChange,
@@ -89,6 +102,7 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [connectivityFilter, setConnectivityFilter] = useState<'all' | 'Online' | 'Offline'>('all');
+  const [isLoading, setIsLoading] = useState(false);
 
   // Detail / QR / Add modal states
   const [inspectAsset, setInspectAsset] = useState<Asset | null>(null);
@@ -98,6 +112,8 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number; openUp: boolean } | null>(null);
   const [editingCategoryCode, setEditingCategoryCode] = useState<string | undefined>(undefined);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
 
   React.useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
@@ -128,8 +144,14 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
     };
   }, [openMenuAssetId]);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
-  const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importResult, setImportResult] = useState<BulkImportResult | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [deleteTargetAsset, setDeleteTargetAsset] = useState<Asset | null>(null);
+  const [isDeletingAsset, setIsDeletingAsset] = useState(false);
+  const [deleteAssetError, setDeleteAssetError] = useState<string | null>(null);
 
   // Form states for new device
   const nextDeviceNum = assets.length + 1;
@@ -195,6 +217,14 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
     });
   };
 
+  // Manual Virtualization / Pagination state
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 20;
+
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [debouncedSearchQuery, categoryFilter, statusFilter, connectivityFilter, selectedPlant]);
+
   // Filter assets
   const filteredAssets = assets.filter((asset) => {
     if (selectedPlant !== 'all' && asset.plantId !== selectedPlant) return false;
@@ -202,8 +232,8 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
     if (statusFilter !== 'all' && asset.status !== statusFilter) return false;
     if (connectivityFilter !== 'all' && asset.liveStatus !== connectivityFilter) return false;
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+    if (debouncedSearchQuery.trim()) {
+      const q = debouncedSearchQuery.toLowerCase();
       const devNum = getDeviceNumber(asset, assets).toString();
       const holder = employees.find((e) => e.id === asset.assignedEmployeeId || e.name === asset.assignedTo);
       const matchDeviceNum = devNum.includes(q) || `device #${devNum}`.includes(q) || `#${devNum}`.includes(q);
@@ -215,6 +245,10 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
     }
     return true;
   });
+
+  // Calculate paginated view for manual virtualization
+  const totalPages = Math.ceil(filteredAssets.length / itemsPerPage);
+  const paginatedAssets = filteredAssets.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
   // Scoped counts for donut (based on plant filter but ignoring other filters for accuracy)
   const scopedForDonut = selectedPlant === 'all' ? assets : assets.filter((a) => a.plantId === selectedPlant);
@@ -390,9 +424,11 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
           </button>
 
           <button
-            onClick={() => setIsEmployeeModalOpen(true)}
+            onClick={() => {
+              if (onOpenAddEmployee) onOpenAddEmployee();
+            }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-300 hover:bg-blue-100 rounded-lg transition-colors shadow-2xs cursor-pointer"
-            title="Form F-07: Add Employee"
+            title="Route to User Management Create User form"
           >
             <Users className="w-3.5 h-3.5 text-blue-700" />
             <span>Add Employee</span>
@@ -508,14 +544,22 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredAssets.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="text-center py-12 text-slate-500">
-                    No devices match the selected filters.
-                  </td>
-                </tr>
+              {isLoading || filteredAssets.length === 0 ? (
+                <>
+                  {isLoading ? (
+                    [...Array(10)].map((_, i) => (
+                      <SkeletonRow key={i} />
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="text-center py-12 text-slate-500">
+                        No devices match the selected filters.
+                      </td>
+                    </tr>
+                  )}
+                </>
               ) : (
-                filteredAssets.map((asset) => {
+                paginatedAssets.map((asset) => {
                   const plant = plants.find((p) => p.id === asset.plantId);
                   const employee = employees.find((e) => e.id === asset.assignedEmployeeId || (asset.assignedTo && e.name === asset.assignedTo));
 
@@ -691,6 +735,24 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
                                 <UserCheck className="w-4 h-4 text-[#0c4228]" />
                                 <span>Issue Device to Employee</span>
                               </button>
+                              {currentRole === 'Admin' && onDeleteAsset && (
+                                <>
+                                  <div className="my-1 border-t border-slate-100" />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDeleteAssetError(null);
+                                      setDeleteTargetAsset(asset);
+                                      setOpenMenuAssetId(null);
+                                      setMenuPosition(null);
+                                    }}
+                                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer text-left"
+                                  >
+                                    <Trash2 className="w-4 h-4 text-rose-600" />
+                                    <span>Delete Device</span>
+                                  </button>
+                                </>
+                              )}
                             </div>,
                             document.body
                           )}
@@ -704,6 +766,31 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Pagination Controls */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-slate-600">
+            Page {currentPage} of {totalPages}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className={`px-3 py-1 rounded border transition cursor-pointer ${currentPage <= 1 ? 'opacity-40 text-slate-400 border-slate-200' : 'border-slate-300 text-slate-700 bg-white hover:bg-slate-50'}`}
+            >
+              Previous
+            </button>
+            <button
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className={`px-3 py-1 rounded border transition cursor-pointer ${currentPage >= totalPages ? 'opacity-40 text-slate-400 border-slate-200' : 'border-slate-300 text-slate-700 bg-white hover:bg-slate-50'}`}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Device Detail & Specifications Modal */}
       {inspectAsset && (
@@ -963,19 +1050,6 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
         }}
       />
 
-      {/* =========================================================================
-          Form F-07: Add Employee Modal
-          ========================================================================= */}
-      <AddEmployeeModal
-        isOpen={isEmployeeModalOpen}
-        onClose={() => setIsEmployeeModalOpen(false)}
-        existingEmployees={employees}
-        auditLogs={auditLogs}
-        onSaveEmployee={(emp, editingId) => {
-          if (onSaveEmployee) return onSaveEmployee(emp, editingId);
-        }}
-      />
-
       {/* CSV Import Modal */}
       {isImportModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
@@ -983,7 +1057,12 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
             <div className="flex items-start justify-between border-b border-slate-100 pb-2">
               <h3 className="text-sm font-bold text-slate-900">Import Device Inventory</h3>
               <button
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={() => {
+                  setIsImportModalOpen(false);
+                  setImportFile(null);
+                  setImportResult(null);
+                  setImportError(null);
+                }}
                 className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 ✕
@@ -991,41 +1070,117 @@ export const AssetInventoryView: React.FC<AssetInventoryViewProps> = ({
             </div>
 
             <p className="text-xs text-slate-600">
-              Upload existing equipment spreadsheets. Maps serial numbers, plant assignments, and locations automatically.
+              Upload existing equipment CSV spreadsheets (columns: <span className="font-mono">Model, SerialNumber, AssetTag, Type, Brand, Location, Vendor, PurchaseCost, Status</span>).
             </p>
 
-            <div className="p-4 border-2 border-dashed border-slate-300 rounded-lg text-center bg-slate-50">
+            <label className="block p-4 border-2 border-dashed border-slate-300 hover:border-[#0c4228] rounded-lg text-center bg-slate-50 cursor-pointer transition">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={(e) => {
+                  setImportFile(e.target.files?.[0] || null);
+                  setImportError(null);
+                  setImportResult(null);
+                }}
+              />
               <FileSpreadsheet className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-              <span className="text-xs text-slate-700 font-semibold block">Click to upload .csv or .xlsx</span>
-              <span className="text-[11px] text-slate-400 mt-1 block">Maximum 20,000 device rows per batch</span>
-            </div>
+              <span className="text-xs text-slate-700 font-semibold block">
+                {importFile ? `Selected: ${importFile.name}` : 'Click to upload .csv'}
+              </span>
+              <span className="text-[11px] text-slate-400 mt-1 block">Validates required columns, costs, and tags before saving</span>
+            </label>
 
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800 space-y-1">
-              <div className="font-semibold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Ingestion Ready
+            {importError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 font-semibold">
+                {importError}
               </div>
-              <p className="text-[11px]">Validates serial numbers and room locations before saving.</p>
-            </div>
+            )}
+
+            {importResult && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 space-y-1">
+                <div className="font-semibold flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  Imported {importResult.importedCount} of {importResult.totalRows} row(s)
+                  {importResult.skippedCount > 0 ? ` (${importResult.skippedCount} skipped)` : ''}
+                </div>
+                {importResult.errors.slice(0, 3).map((er, i) => (
+                  <p key={i} className="text-[11px] text-amber-800">
+                    Row {er.row} ({er.field}): {er.message}
+                  </p>
+                ))}
+              </div>
+            )}
 
             <div className="pt-2 flex justify-end gap-2">
               <button
-                onClick={() => setIsImportModalOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-100 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
                 onClick={() => {
                   setIsImportModalOpen(false);
+                  setImportFile(null);
+                  setImportResult(null);
+                  setImportError(null);
                 }}
-                className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-100 cursor-pointer"
               >
-                Confirm Ingestion
+                Close
+              </button>
+              <button
+                disabled={!importFile || isImporting}
+                onClick={async () => {
+                  if (!importFile) return;
+                  setIsImporting(true);
+                  setImportError(null);
+                  try {
+                    const res = await bulkImportAssetsApi(importFile);
+                    setImportResult(res);
+                    if (res.importedCount > 0 && onAssetsImported) {
+                      await onAssetsImported();
+                    }
+                  } catch (err) {
+                    setImportError(err instanceof Error ? err.message : 'Failed to import CSV file.');
+                  } finally {
+                    setIsImporting(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                {isImporting ? 'Importing...' : 'Confirm Ingestion'}
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={deleteTargetAsset !== null}
+        title="Delete Asset"
+        message={
+          deleteAssetError
+            ? deleteAssetError
+            : `Delete device "${deleteTargetAsset?.model}" (${deleteTargetAsset?.assetTag}) from the database?`
+        }
+        confirmLabel="Delete"
+        dismissLabel="Cancel"
+        variant="warning"
+        isProcessing={isDeletingAsset}
+        onConfirm={async () => {
+          if (!deleteTargetAsset || !onDeleteAsset) return;
+          setIsDeletingAsset(true);
+          setDeleteAssetError(null);
+          try {
+            await onDeleteAsset(deleteTargetAsset.id);
+            setDeleteTargetAsset(null);
+          } catch (err) {
+            setDeleteAssetError(err instanceof Error ? err.message : 'Failed to delete device.');
+          } finally {
+            setIsDeletingAsset(false);
+          }
+        }}
+        onDismiss={() => {
+          setDeleteTargetAsset(null);
+          setDeleteAssetError(null);
+        }}
+      />
 
       {/* Form F-04B: Issue Device to Employee Modal */}
       <IssueDeviceModal

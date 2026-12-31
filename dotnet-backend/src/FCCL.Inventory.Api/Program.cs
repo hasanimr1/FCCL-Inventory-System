@@ -1,9 +1,14 @@
-using FCCL.Inventory.Application;
+using Hangfire;
+using Hangfire.MySql;
+using Microsoft.AspNetCore.Identity;
 using FCCL.Inventory.Domain.Entities;
+using FCCL.Inventory.Api.Authorization;
+using FCCL.Inventory.Application;
 using FCCL.Inventory.Infrastructure;
 using FCCL.Inventory.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
@@ -93,6 +98,32 @@ builder.Services.AddAuthentication(options =>
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, AuditAuthorizationMiddlewareResultHandler>();
+
+builder.Services.AddResponseCaching();
+
+bool useInMemoryStorage = builder.Configuration.GetValue<bool>("UseInMemoryDatabase", false);
+string? hangfireConnStr = builder.Configuration.GetConnectionString("DefaultConnection");
+bool enableHangfire = !useInMemoryStorage && !string.IsNullOrWhiteSpace(hangfireConnStr);
+if (enableHangfire)
+{
+    builder.Services.AddHangfire(config => config
+        .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+        .UseSimpleAssemblyNameTypeSerializer()
+        .UseRecommendedSerializerSettings()
+        .UseStorage(new MySqlStorage(hangfireConnStr, new MySqlStorageOptions())));
+    builder.Services.AddHangfireServer();
+}
+
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(
+        new[] { "application/json", "text/plain", "application/xml", "text/xml" }
+    );
+});
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -123,13 +154,38 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseResponseCaching();
+app.UseResponseCompression();
+
 app.UseCors("AllowFrontend");
+
+// Request timeout middleware (30 seconds default) to protect against slow/hanging DB queries
+app.Use(async (context, next) =>
+{
+    using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, timeoutCts.Token);
+    try
+    {
+        await next();
+    }
+    catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !context.RequestAborted.IsCancellationRequested && !context.Response.HasStarted)
+    {
+        context.Response.StatusCode = StatusCodes.Status504GatewayTimeout;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsync("{\"error\": \"Request timed out. Please try again.\"}");
+    }
+});
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+if (enableHangfire)
+{
+    app.UseHangfireDashboard();
+}
 
 app.MapControllers();
 app.MapFallbackToFile("index.html");

@@ -231,8 +231,7 @@ public static class DbInitializer
                 Status = WorkOrderStatus.InProgress,
                 WorkPerformed = "Diagnosed memory parity errors; scheduled DDR5 16GB RAM module replacement.",
                 PartsUsed = "16GB DDR5 4800MHz SODIMM Module",
-                TimeSpent = TimeSpan.FromHours(1.5),
-                Cost = 18500m
+                TimeSpent = TimeSpan.FromHours(1.5)
             },
             new WorkOrder
             {
@@ -248,8 +247,7 @@ public static class DbInitializer
                 Status = WorkOrderStatus.Closed,
                 WorkPerformed = "Upgraded Cisco IOS-XE from 17.06 to 17.09.03a; cleaned dust filters.",
                 PartsUsed = "Filter Spares Kit",
-                TimeSpent = TimeSpan.FromHours(2),
-                Cost = 0m
+                TimeSpent = TimeSpan.FromHours(2)
             }
         };
         context.WorkOrders.AddRange(workOrders);

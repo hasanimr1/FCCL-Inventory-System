@@ -67,25 +67,112 @@ public class EmployeesController : ControllerBase
         return Ok(employee);
     }
 
+    [HttpGet("departments")]
+    public async Task<IActionResult> GetDepartments()
+    {
+        var defaults = new[]
+        {
+            "IT Infrastructure",
+            "IT Operations",
+            "Plant Operations",
+            "Electrical & Instrumentation",
+            "Mechanical Maintenance",
+            "Procurement & Supply Chain",
+            "Finance & Audit",
+            "Human Resources"
+        };
+
+        var dbDepts = await _db.Employees
+            .Select(e => e.Department)
+            .Where(d => !string.IsNullOrWhiteSpace(d))
+            .Distinct()
+            .ToListAsync();
+
+        var merged = defaults
+            .Concat(dbDepts)
+            .Select(d => d.Trim())
+            .Where(d => !string.IsNullOrEmpty(d))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(d => d)
+            .ToList();
+
+        return Ok(merged);
+    }
+
+    private async Task<string?> ValidateEmployeeAsync(Employee employee, int? excludeId = null)
+    {
+        if (string.IsNullOrWhiteSpace(employee.Name))
+            return "Employee name is required.";
+        if (string.IsNullOrWhiteSpace(employee.EmployeeNumber))
+            return "Employee number is required.";
+        if (string.IsNullOrWhiteSpace(employee.Department))
+            return "Department is required.";
+        if (string.IsNullOrWhiteSpace(employee.JobTitle))
+            return "Job title / designation is required.";
+
+        var empNo = employee.EmployeeNumber.Trim();
+        if (await _db.Employees.IgnoreQueryFilters().AnyAsync(e => e.EmployeeNumber == empNo && (!excludeId.HasValue || e.Id != excludeId.Value)))
+            return "Employee number must be unique.";
+
+        if (!string.IsNullOrWhiteSpace(employee.ContactDetails))
+        {
+            var raw = employee.ContactDetails.Trim();
+            if (raw.StartsWith("{"))
+            {
+                try
+                {
+                    var node = JsonNode.Parse(raw);
+                    var email = node?["email"]?.ToString()?.Trim();
+                    var phone = node?["phone"]?.ToString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(email) && !System.Net.Mail.MailAddress.TryCreate(email, out _))
+                        return "Invalid email format.";
+                    if (!string.IsNullOrWhiteSpace(phone) && !IsValidPhone(phone))
+                        return "Please enter a valid phone number (7–15 digits).";
+                }
+                catch
+                {
+                    return "Invalid contact details JSON format.";
+                }
+            }
+            else if (raw.Contains('@'))
+            {
+                if (!System.Net.Mail.MailAddress.TryCreate(raw, out _))
+                    return "Invalid email format.";
+            }
+            else if (!IsValidPhone(raw))
+            {
+                return "Contact details must be a valid email address or 7–15 digit phone number.";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsValidPhone(string phone)
+    {
+        var digits = new string(phone.Where(char.IsDigit).ToArray());
+        var validChars = phone.All(c => char.IsDigit(c) || c == '+' || c == '-' || c == ' ' || c == '(' || c == ')');
+        return validChars && digits.Length >= 7 && digits.Length <= 15;
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] Employee employee)
     {
-        if (string.IsNullOrWhiteSpace(employee.Name))
-        {
-            return BadRequest(new { error = "Employee name is required." });
-        }
         if (string.IsNullOrWhiteSpace(employee.EmployeeNumber))
         {
             employee.EmployeeNumber = $"EMP-{DateTime.UtcNow.Year}-{Random.Shared.Next(1000, 9999)}";
         }
+        employee.EmployeeNumber = employee.EmployeeNumber.Trim();
+        employee.Name = employee.Name?.Trim() ?? string.Empty;
+        employee.Department = employee.Department?.Trim() ?? string.Empty;
+        employee.JobTitle = employee.JobTitle?.Trim() ?? string.Empty;
+        employee.Role = string.IsNullOrWhiteSpace(employee.Role) ? "Employee" : employee.Role.Trim();
 
-        // Validation
-        if (string.IsNullOrWhiteSpace(employee.Department)) return BadRequest(new { error = "Department is required." });
-        if (!string.IsNullOrWhiteSpace(employee.ContactDetails) && !employee.ContactDetails.Contains("@"))
-            return BadRequest(new { error = "Invalid email format." });
-
-        if (await _db.Employees.AnyAsync(e => e.EmployeeNumber == employee.EmployeeNumber))
-            return BadRequest(new { error = "Employee number must be unique." });
+        var error = await ValidateEmployeeAsync(employee);
+        if (error != null)
+        {
+            return BadRequest(new { error });
+        }
 
         employee.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, employee.PlantId);
 
@@ -120,17 +207,31 @@ public class EmployeesController : ControllerBase
             return NotFound(new { error = $"Employee '{id}' not found." });
         }
 
-        if (!string.IsNullOrWhiteSpace(updatedEmployee.EmployeeNumber))
-            existingEmployee.EmployeeNumber = updatedEmployee.EmployeeNumber;
-        if (!string.IsNullOrWhiteSpace(updatedEmployee.Name))
-            existingEmployee.Name = updatedEmployee.Name;
-        if (!string.IsNullOrWhiteSpace(updatedEmployee.Department))
-            existingEmployee.Department = updatedEmployee.Department;
-        if (!string.IsNullOrWhiteSpace(updatedEmployee.JobTitle))
-            existingEmployee.JobTitle = updatedEmployee.JobTitle;
-        if (!string.IsNullOrWhiteSpace(updatedEmployee.ContactDetails))
-            existingEmployee.ContactDetails = updatedEmployee.ContactDetails;
-        existingEmployee.IsActive = updatedEmployee.IsActive;
+        var candidate = new Employee
+        {
+            Id = existingEmployee.Id,
+            EmployeeNumber = updatedEmployee.EmployeeNumber?.Trim() ?? string.Empty,
+            Name = updatedEmployee.Name?.Trim() ?? string.Empty,
+            Department = updatedEmployee.Department?.Trim() ?? string.Empty,
+            JobTitle = updatedEmployee.JobTitle?.Trim() ?? string.Empty,
+            ContactDetails = updatedEmployee.ContactDetails ?? existingEmployee.ContactDetails,
+            IsActive = updatedEmployee.IsActive
+        };
+
+        var error = await ValidateEmployeeAsync(candidate, existingEmployee.Id);
+        if (error != null)
+        {
+            return BadRequest(new { error });
+        }
+
+        existingEmployee.EmployeeNumber = candidate.EmployeeNumber;
+        existingEmployee.Name = candidate.Name;
+        existingEmployee.Department = candidate.Department;
+        existingEmployee.JobTitle = candidate.JobTitle;
+        if (!string.IsNullOrWhiteSpace(updatedEmployee.Role))
+            existingEmployee.Role = updatedEmployee.Role.Trim();
+        existingEmployee.ContactDetails = candidate.ContactDetails;
+        existingEmployee.IsActive = candidate.IsActive;
 
         await _db.SaveChangesAsync();
 
@@ -144,6 +245,7 @@ public class EmployeesController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(string id)
     {
         Employee? employee = null;
@@ -162,7 +264,26 @@ public class EmployeesController : ControllerBase
             return NotFound(new { error = $"Employee '{id}' not found." });
         }
 
+        bool hasAssignedAssets = await _db.Assets
+            .IgnoreQueryFilters()
+            .AnyAsync(a => a.AssignedEmployeeId == employee.Id);
+        if (hasAssignedAssets)
+        {
+            return Conflict(new
+            {
+                error = $"Cannot delete employee '{employee.Name}' ({employee.EmployeeNumber}) while assets are assigned to them."
+            });
+        }
+
+        var empId = employee.Id;
+        var empName = employee.Name;
+        var empNum = employee.EmployeeNumber;
+        var plantId = employee.PlantId;
         _db.Employees.Remove(employee);
+        ControllerHelpers.QueueAuditLog(
+            _db, _currentUser,
+            "Deleted Employee", "Employee", empId, plantId,
+            $"Deleted employee {empName} ({empNum})");
         await _db.SaveChangesAsync();
 
         return NoContent();

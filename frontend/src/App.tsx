@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
+  Plant,
   PlantId,
   UserRole,
   UserAccount,
@@ -8,7 +9,6 @@ import {
   Vendor,
   WorkOrder,
   ChangeEvent,
-  AuditFinding,
   AuditLog,
   PurchaseRequest,
   PurchaseOrder,
@@ -16,30 +16,12 @@ import {
   Employee,
   WorkOrderStatus,
   ItemCategory,
+  Rack,
 } from './types/inventory.ts';
-import { CreateItemCategoryModal, AddEmployeeModal } from './components/forms/index.ts';
-import {
-  INITIAL_PLANTS,
-  INITIAL_VENDORS,
-  INITIAL_ASSETS,
-  INITIAL_STOCK_ITEMS,
-  INITIAL_RACKS,
-  INITIAL_EMPLOYEES,
-  INITIAL_WORK_ORDERS,
-  INITIAL_CHANGE_EVENTS,
-  INITIAL_AUDIT_FINDINGS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_PURCHASE_REQUESTS,
-  INITIAL_PURCHASE_ORDERS,
-} from '../../mock-backend/data/mockInventoryData.ts';
-import { INITIAL_USERS } from './utils/authService.ts';
+import { CreateItemCategoryModal } from './components/forms/index.ts';
+import { INITIAL_PLANTS } from '../../mock-backend/data/mockInventoryData.ts';
 import {
   calculateStockHealth,
-  evaluateDeviceLiveStatus,
-  detectHardwareDifferences,
-  matchChangeWithWorkOrder,
-  computeRecordHash,
-  formatPKT,
 } from './utils/inventoryRules.ts';
 import { canAccessTab, authorizeAction } from './utils/rbac.ts';
 import { completePurchaseOrder } from './utils/procurementService.ts';
@@ -58,6 +40,8 @@ import { AdminUsersView } from './components/AdminUsersView.tsx';
 import { ProfileView } from './components/ProfileView.tsx';
 import { ShieldAlert, ArrowLeft } from 'lucide-react';
 import {
+  fetchCurrentUserFromApi,
+  fetchPlantsFromApi,
   fetchAssetsFromApi,
   fetchWorkOrdersFromApi,
   fetchPurchaseRequestsFromApi,
@@ -68,14 +52,14 @@ import {
   fetchCategoriesFromApi,
   fetchAuditLogsFromApi,
   fetchRacksFromApi,
-  fetchChangeEventsFromApi,
-  fetchAuditFindingsFromApi,
   createAssetApi,
   updateAssetApi,
+  deleteAssetApi,
   issueAssetApi,
   updateAssetStatusApi,
   createWorkOrderApi,
   updateWorkOrderApi,
+  deleteWorkOrderApi,
   createStockItemApi,
   updateStockItemApi,
   deleteStockItemApi,
@@ -83,34 +67,32 @@ import {
   issueStockItemApi,
   createVendorApi,
   updateVendorApi,
+  deleteVendorApi,
   createEmployeeApi,
   updateEmployeeApi,
   createCategoryApi,
   updateCategoryApi,
   createPRApi,
   approvePRApi,
+  deletePRApi,
   createPOApi,
   updatePurchaseOrderApi,
   completePOApi,
+  deletePurchaseOrderApi,
   createRackApi,
   updateRackApi,
   deleteRackApi,
-  createChangeEventApi,
-  updateChangeEventApi,
-  deleteChangeEventApi,
-  createAuditFindingApi,
-  updateAuditFindingApi,
-  deleteAuditFindingApi,
-  checkBackendHealth,
   logoutApi,
   heartbeatApi,
-  BackendStatus,
 } from './utils/apiService.ts';
 import { MinimizedTabsDock } from './components/forms/index.ts';
 
 export default function App() {
-  // Authentication State (Starts at Login Screen)
+  // Authentication State (hydrates from saved JWT before deciding Login vs Dashboard)
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [isHydratingSession, setIsHydratingSession] = useState<boolean>(
+    () => typeof window !== 'undefined' && !!localStorage.getItem('fccl_jwt_token')
+  );
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [visitedTabs, setVisitedTabs] = useState<string[]>(['overview']);
   // Bug 10: Navigation history stack for global back button
@@ -141,16 +123,15 @@ export default function App() {
     });
   };
 
-  // Application Data State (populated from backend on sync; falls back to mock only if offline)
-  const [plants] = useState(INITIAL_PLANTS);
-  const [racks, setRacks] = useState<typeof INITIAL_RACKS>([]);
+  // Application Data State (populated exclusively from live .NET + MySQL backend)
+  const [plants, setPlants] = useState<Plant[]>(INITIAL_PLANTS);
+  const [racks, setRacks] = useState<Rack[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
-  const [changeEvents, setChangeEvents] = useState<ChangeEvent[]>([]);
-  const [auditFindings, setAuditFindings] = useState<AuditFinding[]>([]);
+  const [changeEvents] = useState<ChangeEvent[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   // Procurement (PR & PO) State
@@ -172,7 +153,8 @@ export default function App() {
   ]);
 
   const [isGlobalCategoryModalOpen, setIsGlobalCategoryModalOpen] = useState(false);
-  const [isGlobalEmployeeModalOpen, setIsGlobalEmployeeModalOpen] = useState(false);
+  const [createUserModalTrigger, setCreateUserModalTrigger] = useState(0);
+  const [syncTick, setSyncTick] = useState(0);
   const [toastBanner, setToastBanner] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
 
   const showToast = (text: string, type: 'error' | 'info' = 'info') => {
@@ -188,14 +170,6 @@ export default function App() {
       setItemCategories((prev) =>
         prev.map((c) => (c.code === originalCode ? newCat : c))
       );
-      appendAuditLog(
-        currentUser?.username || 'admin@fccl.com.pk',
-        currentRole,
-        'Updated Item Category',
-        'Category',
-        newCat.code,
-        `Updated category "${newCat.name}" (${newCat.code}): ${newCat.description}`
-      );
     } else {
       await createCategoryApi(newCat);
       setItemCategories((prev) => {
@@ -205,15 +179,8 @@ export default function App() {
         }
         return [...prev, newCat];
       });
-      appendAuditLog(
-        currentUser?.username || 'admin@fccl.com.pk',
-        currentRole,
-        'Created Item Category',
-        'Category',
-        newCat.code,
-        `Registered category "${newCat.name}" (${newCat.code}).`
-      );
     }
+    void refreshAuditLogsOnly();
   };
 
   const handleSaveEmployee = async (
@@ -225,14 +192,7 @@ export default function App() {
       setEmployees((prev) =>
         prev.map((e) => (e.id === editingId ? { ...e, ...empData, ...(updated || {}) } : e))
       );
-      appendAuditLog(
-        currentUser?.username || 'admin@fccl.com.pk',
-        currentRole,
-        'Updated Employee Record',
-        'Employee',
-        empData.employeeNumber,
-        `Updated employee ${empData.name} (${empData.employeeNumber}), Dept: ${empData.department}.`
-      );
+      void refreshAuditLogsOnly();
       return;
     }
 
@@ -244,99 +204,229 @@ export default function App() {
       assignedAssetTags: created.assignedAssetTags || [],
     };
     setEmployees((prev) => [...prev.filter((e) => e.id !== newEmp.id), newEmp]);
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Registered Employee Record',
-      'Employee',
-      newEmp.employeeNumber,
-      `Added employee record ${newEmp.name} (${newEmp.employeeNumber}), ${newEmp.designation}.`
-    );
+    void refreshAuditLogsOnly();
   };
 
-
-  // Real-time WebSocket simulator state
-  const [isStreaming, setIsStreaming] = useState(true);
-  const [liveHeartbeatCount, setLiveHeartbeatCount] = useState(148);
   const [pktTime, setPktTime] = useState('');
   const [selectedVendorForDetail, setSelectedVendorForDetail] = useState<string | undefined>(undefined);
-  const [backendStatus, setBackendStatus] = useState<BackendStatus | null>(null);
+  const currentUserIdRef = useRef<string | null>(null);
+  const syncSeqRef = useRef<number>(0);
 
-  // Sync data from .NET 9 + MySQL Backend (on mount and after login)
+  const broadcastSync = useCallback(() => {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('fccl-inventory-sync');
+        ch.postMessage({ ts: Date.now() });
+        ch.close();
+      }
+      localStorage.setItem('fccl_sync_ping', String(Date.now()));
+    } catch {
+      // Ignore storage/BroadcastChannel restriction errors
+    }
+  }, []);
+
+  const handleOpenCreateUserForm = useCallback(() => {
+    if (currentRole !== 'Admin') {
+      showToast('Only Admin users can create employee/user accounts.', 'error');
+      return;
+    }
+    navigateTo('users');
+    setCreateUserModalTrigger((n) => n + 1);
+  }, [currentRole, activeTab]);
+
+  const refreshAuditLogsOnly = useCallback(async () => {
+    if (!currentUserIdRef.current) return;
+    broadcastSync();
+    try {
+      const logs = await fetchAuditLogsFromApi();
+      setAuditLogs(logs);
+    } catch {
+      // Ignore transient refresh failure if user lacks audit-logs permission
+    }
+  }, [broadcastSync]);
+
+  // Hydrate authenticated session on page reload without logging user out
   useEffect(() => {
-    async function syncData() {
-      const status = await checkBackendHealth();
-      setBackendStatus(status);
-
-      if (status.connected) {
-        const [
-          apiAssets,
-          apiWorkOrders,
-          apiPRs,
-          apiPOs,
-          apiSpares,
-          apiVendors,
-          apiEmployees,
-          apiCategories,
-          apiAuditLogs,
-          apiRacks,
-          apiChangeEvents,
-          apiAuditFindings,
-        ] = await Promise.all([
-          fetchAssetsFromApi(),
-          fetchWorkOrdersFromApi(),
-          fetchPurchaseRequestsFromApi(),
-          fetchPurchaseOrdersFromApi(),
-          fetchStockItemsFromApi(),
-          fetchVendorsFromApi(),
-          fetchEmployeesFromApi(),
-          fetchCategoriesFromApi(),
-          fetchAuditLogsFromApi(),
-          fetchRacksFromApi(),
-          fetchChangeEventsFromApi(),
-          fetchAuditFindingsFromApi(),
-        ]);
-
-        setAssets(apiAssets);
-        setWorkOrders(apiWorkOrders);
-        setPurchaseRequests(apiPRs);
-        setPurchaseOrders(apiPOs);
-        setStockItems(apiSpares);
-        setVendors(apiVendors);
-        setEmployees(apiEmployees);
-        setAuditLogs(apiAuditLogs);
-        setRacks(apiRacks);
-        setChangeEvents(apiChangeEvents);
-        setAuditFindings(apiAuditFindings);
-        if (apiCategories.length > 0) setItemCategories(apiCategories);
-      } else {
-        setRacks(INITIAL_RACKS);
-        setAssets(INITIAL_ASSETS);
-        setWorkOrders(INITIAL_WORK_ORDERS);
-        setPurchaseRequests(INITIAL_PURCHASE_REQUESTS);
-        setPurchaseOrders(INITIAL_PURCHASE_ORDERS);
-        setStockItems(INITIAL_STOCK_ITEMS);
-        setVendors(INITIAL_VENDORS);
-        setEmployees(INITIAL_EMPLOYEES);
-        setChangeEvents(INITIAL_CHANGE_EVENTS);
-        setAuditFindings(INITIAL_AUDIT_FINDINGS);
-        setAuditLogs(INITIAL_AUDIT_LOGS);
+    const controller = new AbortController();
+    async function hydrateSession() {
+      const token = localStorage.getItem('fccl_jwt_token');
+      if (!token) {
+        setIsHydratingSession(false);
+        return;
+      }
+      try {
+        const user = await fetchCurrentUserFromApi(controller.signal);
+        if (!controller.signal.aborted && user) {
+          setCurrentUser(user);
+          setCurrentRole(user.role);
+        }
+      } catch {
+        // Keep login screen available if API unreachable or session invalid
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsHydratingSession(false);
+        }
       }
     }
+    hydrateSession();
+    return () => controller.abort();
+  }, []);
 
-    syncData();
-  }, [currentUser]);
+  // Synchronized multi-user live data & permission loader (only runs when authenticated)
+  const syncAllData = useCallback(async (signal?: AbortSignal) => {
+    if (!currentUserIdRef.current) return;
+    const seq = ++syncSeqRef.current;
 
-  // Synchronize role change when currentUser updates & send session heartbeat
+    try {
+      const freshUser = await fetchCurrentUserFromApi(signal);
+      if (signal?.aborted || seq !== syncSeqRef.current) return;
+
+      if (!freshUser) {
+        localStorage.removeItem('fccl_jwt_token');
+        setCurrentUser(null);
+        return;
+      }
+
+      setCurrentUser((prev) => {
+        if (!prev) return freshUser;
+        const prevKey = JSON.stringify({
+          role: prev.role,
+          plantId: prev.plantId,
+          designation: prev.designation,
+          perms: prev.endpointPermissions,
+        });
+        const nextKey = JSON.stringify({
+          role: freshUser.role,
+          plantId: freshUser.plantId,
+          designation: freshUser.designation,
+          perms: freshUser.endpointPermissions,
+        });
+        return prevKey === nextKey ? prev : freshUser;
+      });
+      setCurrentRole(freshUser.role);
+
+      // Load plants directory first so slug <-> GUID mapping is up to date
+      const plantsRes = await fetchPlantsFromApi(signal).catch(() => null);
+      if (signal?.aborted || seq !== syncSeqRef.current) return;
+      if (plantsRes && plantsRes.length > 0) {
+        setPlants(plantsRes);
+      }
+
+      const [
+        assetsRes,
+        workOrdersRes,
+        prsRes,
+        posRes,
+        sparesRes,
+        vendorsRes,
+        employeesRes,
+        categoriesRes,
+        auditLogsRes,
+        racksRes,
+      ] = await Promise.allSettled([
+        fetchAssetsFromApi(signal),
+        fetchWorkOrdersFromApi(signal),
+        fetchPurchaseRequestsFromApi(signal),
+        fetchPurchaseOrdersFromApi(signal),
+        fetchStockItemsFromApi(signal),
+        fetchVendorsFromApi(signal),
+        fetchEmployeesFromApi(signal),
+        fetchCategoriesFromApi(signal),
+        fetchAuditLogsFromApi(undefined, signal),
+        fetchRacksFromApi(signal),
+      ]);
+
+      if (signal?.aborted || seq !== syncSeqRef.current) return;
+
+      if (assetsRes.status === 'fulfilled') setAssets(assetsRes.value);
+      if (workOrdersRes.status === 'fulfilled') setWorkOrders(workOrdersRes.value);
+      if (prsRes.status === 'fulfilled') setPurchaseRequests(prsRes.value);
+      if (posRes.status === 'fulfilled') setPurchaseOrders(posRes.value);
+      if (sparesRes.status === 'fulfilled') setStockItems(sparesRes.value);
+      if (vendorsRes.status === 'fulfilled') setVendors(vendorsRes.value);
+      if (employeesRes.status === 'fulfilled') setEmployees(employeesRes.value);
+      if (auditLogsRes.status === 'fulfilled') setAuditLogs(auditLogsRes.value);
+      if (racksRes.status === 'fulfilled') setRacks(racksRes.value);
+      if (categoriesRes.status === 'fulfilled' && categoriesRes.value.length > 0) {
+        setItemCategories(categoriesRes.value);
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        showToast(err instanceof Error ? err.message : 'Unable to sync live inventory data.', 'error');
+      }
+    }
+  }, []);
+
+  // Trigger initial data sync, heartbeat, and live background polling when authenticated
   useEffect(() => {
-    if (!currentUser) return;
+    currentUserIdRef.current = currentUser?.id ?? null;
+
+    if (!currentUser) {
+      setAssets([]);
+      setWorkOrders([]);
+      setPurchaseRequests([]);
+      setPurchaseOrders([]);
+      setStockItems([]);
+      setVendors([]);
+      setEmployees([]);
+      setRacks([]);
+      setAuditLogs([]);
+      return;
+    }
+
     setCurrentRole(currentUser.role);
-    heartbeatApi();
-    const hb = setInterval(() => {
-      heartbeatApi();
+    const controller = new AbortController();
+    void syncAllData(controller.signal);
+    void heartbeatApi();
+
+    const hbInterval = setInterval(() => {
+      void heartbeatApi();
     }, 60_000);
-    return () => clearInterval(hb);
-  }, [currentUser]);
+
+    const liveSyncInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncAllData();
+        setSyncTick((t) => t + 1);
+      }
+    }, 5_000);
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncAllData();
+        setSyncTick((t) => t + 1);
+      }
+    };
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === 'fccl_sync_ping') {
+        void syncAllData();
+        setSyncTick((t) => t + 1);
+      }
+    };
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel('fccl-inventory-sync');
+      channel.onmessage = () => {
+        void syncAllData();
+        setSyncTick((t) => t + 1);
+      };
+    }
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('storage', handleStorageSync);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      controller.abort();
+      clearInterval(hbInterval);
+      clearInterval(liveSyncInterval);
+      channel?.close();
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('storage', handleStorageSync);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [currentUser?.id, syncAllData]);
 
   // PKT Clock timer
   useEffect(() => {
@@ -357,63 +447,6 @@ export default function App() {
     return () => clearInterval(interval);
   }, []);
 
-  // Live WebSocket Heartbeat Stream simulation
-  useEffect(() => {
-    if (!isStreaming) return;
-
-    const streamInterval = setInterval(() => {
-      setLiveHeartbeatCount((prev) => prev + 1);
-
-      // Periodically refresh online asset heartbeat time
-      setAssets((prevAssets) => {
-        const onlineAssets = prevAssets.filter((a) => a.liveStatus === 'Online');
-        if (onlineAssets.length === 0) return prevAssets;
-
-        const randomAsset = onlineAssets[Math.floor(Math.random() * onlineAssets.length)];
-        return prevAssets.map((a) =>
-          a.id === randomAsset.id
-            ? { ...a, lastHeartbeatUtc: new Date().toISOString() }
-            : a
-        );
-      });
-    }, 6000);
-
-    return () => clearInterval(streamInterval);
-  }, [isStreaming]);
-
-  // Append entry to tamper-evident hash-chained audit log
-  const appendAuditLog = (
-    actor: string,
-    actorRole: string,
-    action: string,
-    entityType: AuditLog['entityType'],
-    entityId: string,
-    changesSummary: string
-  ) => {
-    setAuditLogs((prevLogs) => {
-      const last = prevLogs[prevLogs.length - 1];
-      const previousHash = last ? last.recordHash : '0x0000000000000000';
-      const sequence = (last ? last.sequence : 0) + 1;
-      const recordHash = computeRecordHash(previousHash, sequence, entityId, action);
-
-      const newLog: AuditLog = {
-        id: `log-${Date.now()}`,
-        sequence,
-        timestampUtc: new Date().toISOString(),
-        actor,
-        actorRole,
-        action,
-        entityType,
-        entityId,
-        previousHash,
-        recordHash,
-        changesSummary,
-      };
-
-      return [...prevLogs, newLog];
-    });
-  };
-
   /* ==========================================================================
      Procurement Event Handlers (PR, PO, Admin Approval, Automatic Asset Inductions)
      ========================================================================== */
@@ -423,14 +456,7 @@ export default function App() {
       const savedPR = await createPRApi(newPR);
       const mergedPR: PurchaseRequest = { ...newPR, ...savedPR, id: savedPR.id };
       setPurchaseRequests((prev) => [mergedPR, ...prev]);
-      appendAuditLog(
-        currentUser?.username || 'user@fccl.com.pk',
-        currentRole,
-        'Created Purchase Request',
-        'PurchaseRequest',
-        mergedPR.prNumber,
-        `Submitted PR for ${mergedPR.items.length} line item(s). Total: PKR ${mergedPR.totalEstimatedCostPKR.toLocaleString()}. Routed to Admin dashboard.`
-      );
+      void refreshAuditLogsOnly();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save PR.', 'error');
     }
@@ -461,7 +487,7 @@ export default function App() {
             status: decision,
             approvalDecision: {
               decision,
-              decidedBy: currentUser?.fullName || 'Plant Admin',
+              decidedBy: currentUser?.fullName || 'Admin',
               decidedAt: new Date().toISOString(),
               comments,
             },
@@ -469,15 +495,13 @@ export default function App() {
           : pr
       )
     );
+    void refreshAuditLogsOnly();
+  };
 
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      `Purchase Request ${decision}`,
-      'PurchaseRequest',
-      targetPR.prNumber,
-      `Admin decision: ${decision}. ${comments || ''}`
-    );
+  const handleDeletePR = async (prId: string) => {
+    await deletePRApi(prId);
+    setPurchaseRequests((prev) => prev.filter((pr) => pr.id !== prId));
+    void refreshAuditLogsOnly();
   };
 
   const handleAddPO = async (newPO: PurchaseOrder, updatedPR: PurchaseRequest) => {
@@ -493,18 +517,16 @@ export default function App() {
       setPurchaseRequests((prev) =>
         prev.map((pr) => (pr.id === updatedPR.id ? updatedPR : pr))
       );
-
-      appendAuditLog(
-        currentUser?.username || 'admin@fccl.com.pk',
-        currentRole,
-        'Generated Purchase Order',
-        'PurchaseOrder',
-        mergedPO.orderNo,
-        `Generated PO from approved request ${updatedPR.prNumber} for supplier ${mergedPO.vendorName}. Total: PKR ${mergedPO.totalPKR.toLocaleString()}.`
-      );
+      void refreshAuditLogsOnly();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save PO.', 'error');
     }
+  };
+
+  const handleDeletePO = async (poId: string) => {
+    await deletePurchaseOrderApi(poId);
+    setPurchaseOrders((prev) => prev.filter((po) => po.id !== poId));
+    void syncAllData();
   };
 
   const handleCompletePO = async (poId: string, skipAutoInduct = false) => {
@@ -537,19 +559,10 @@ export default function App() {
             : po
         )
       );
-
-      appendAuditLog(
-        currentUser?.username || 'admin@fccl.com.pk',
-        currentRole,
-        'Purchase Order Completed & Devices Inducted',
-        'PurchaseOrder',
-        targetPO.orderNo,
-        `PO ${targetPO.orderNo} completed after manual device serial number registration.`
-      );
+      void syncAllData();
       return;
     }
 
-    // Execute automatic hardware inventory creation
     const result = completePurchaseOrder(
       targetPO,
       assets,
@@ -557,206 +570,55 @@ export default function App() {
       currentRole
     );
 
-    // Update PO state
     setPurchaseOrders((prev) =>
       prev.map((po) => (po.id === poId ? result.updatedPO : po))
     );
-
-    // Automatically add ordered items to Hardware Register (Assets)
-    setAssets((prevAssets) => [...result.newAssets, ...prevAssets]);
-
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Purchase Order Completed & Assets Inducted',
-      'PurchaseOrder',
-      targetPO.orderNo,
-      result.summary
-    );
+    void syncAllData();
   };
 
-  // Heartbeat simulator
+  // Heartbeat UI toggle helpers
   const handleSimulateHeartbeat = (assetId: string) => {
-    const target = assets.find((a) => a.id === assetId);
-    if (!target) return;
-
     const nowIso = new Date().toISOString();
     setAssets((prev) =>
       prev.map((a) =>
-        a.id === assetId
-          ? { ...a, lastHeartbeatUtc: nowIso, liveStatus: 'Online' }
-          : a
+        a.id === assetId ? { ...a, lastHeartbeatUtc: nowIso, liveStatus: 'Online' } : a
       )
     );
-    setLiveHeartbeatCount((prev) => prev + 1);
-
-    if (target.liveStatus !== 'Online') {
-      appendAuditLog(
-        'Agent-Go-Daemon-v1.4',
-        'Go Endpoint Agent',
-        'State Transition: Online',
-        'Asset',
-        target.assetTag,
-        `Device resumed heartbeat stream; live status transitioned from ${target.liveStatus} to Online.`
-      );
-    }
   };
 
-  // Disconnect simulator
   const handleSimulateDisconnect = (assetId: string) => {
-    const target = assets.find((a) => a.id === assetId);
-    if (!target) return;
-
     const pastIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     setAssets((prev) =>
       prev.map((a) =>
-        a.id === assetId
-          ? { ...a, lastHeartbeatUtc: pastIso, liveStatus: 'Offline' }
-          : a
+        a.id === assetId ? { ...a, lastHeartbeatUtc: pastIso, liveStatus: 'Offline' } : a
       )
     );
-
-    appendAuditLog(
-      'System-Telemetry-Monitor',
-      'Go Endpoint Agent',
-      'State Transition: Offline',
-      'Asset',
-      target.assetTag,
-      `Device missed 3 consecutive 60s heartbeats. Marked Offline in Redis cache.`
-    );
-  };
-
-  // Hardware change simulation (persisted to ChangeEvents table)
-  const handleSimulateHardwareChange = async (
-    assetId: string,
-    field: string,
-    oldValue: string,
-    newValue: string
-  ) => {
-    const asset = assets.find((a) => a.id === assetId);
-    if (!asset) return;
-
-    const newSpecs = { ...asset.customSpecs };
-    if (field.includes('RAM')) {
-      newSpecs.ramGb = parseInt(newValue, 10);
-    } else if (field.includes('Storage')) {
-      newSpecs.storageGb = parseInt(newValue, 10);
-    } else if (field.includes('CPU')) {
-      newSpecs.cpu = newValue;
-    }
-
-    const changeDiff = { field, oldValue, newValue };
-    const authResult = matchChangeWithWorkOrder(asset.id, changeDiff, workOrders);
-
-    const payload: Omit<ChangeEvent, 'id'> = {
-      assetId: asset.id,
-      assetTag: asset.assetTag,
-      plantId: asset.plantId,
-      timestampUtc: new Date().toISOString(),
-      fieldChanged: field,
-      oldValue,
-      newValue,
-      matchedWorkOrderId: authResult.matchedWorkOrder?.id,
-      isAuthorized: authResult.isAuthorized,
-      status: authResult.isAuthorized ? 'Auto-Resolved' : 'Requires Review',
-      technicianAttributed:
-        (authResult.matchedWorkOrder as any)?.technicianName ||
-        authResult.matchedWorkOrder?.assignedResponsiblePerson ||
-        'Unassigned (Agent Detection)',
-    };
-
-    try {
-      const saved = await createChangeEventApi(payload);
-      await updateAssetApi(asset.id, { customSpecs: newSpecs });
-
-      setAssets((prev) =>
-        prev.map((a) => (a.id === assetId ? { ...a, customSpecs: newSpecs } : a))
-      );
-      setChangeEvents((prev) => [saved, ...prev]);
-
-      appendAuditLog(
-        'Agent-Go-Daemon-v1.4',
-        'Go Endpoint Agent',
-        authResult.isAuthorized ? 'Authorized Hardware Change' : 'Unauthorized Hardware Mutation Alert',
-        'Asset',
-        asset.assetTag,
-        `${field} mutated from ${oldValue} to ${newValue}.`
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to record hardware change event.', 'error');
-    }
-  };
-
-  const handleUpdateChangeEvent = async (id: string, updated: Partial<ChangeEvent>) => {
-    const saved = await updateChangeEventApi(id, updated);
-    setChangeEvents((prev) => prev.map((c) => (c.id === id ? { ...c, ...saved } : c)));
-  };
-
-  const handleDeleteChangeEvent = async (id: string) => {
-    await deleteChangeEventApi(id);
-    setChangeEvents((prev) => prev.filter((c) => c.id !== id));
   };
 
   // Rack CRUD Handlers
-  const handleAddRack = async (rackData: Omit<typeof racks[number], 'id'>) => {
+  const handleAddRack = async (rackData: Omit<Rack, 'id'>) => {
     const created = await createRackApi(rackData);
     setRacks((prev) => [...prev, created]);
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Created Rack',
-      'Rack',
-      created.code || created.id,
-      `Created rack ${created.name} (${created.uHeight}U).`
-    );
+    void refreshAuditLogsOnly();
   };
 
-  const handleUpdateRack = async (id: string, updated: Partial<typeof racks[number]>) => {
+  const handleUpdateRack = async (id: string, updated: Partial<Rack>) => {
     const saved = await updateRackApi(id, updated);
     setRacks((prev) => prev.map((r) => (r.id === id ? { ...r, ...saved } : r)));
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Updated Rack',
-      'Rack',
-      saved.code || id,
-      `Updated rack ${saved.name}.`
-    );
+    void refreshAuditLogsOnly();
   };
 
   const handleDeleteRack = async (id: string) => {
     await deleteRackApi(id);
     setRacks((prev) => prev.filter((r) => r.id !== id));
-    setAssets((prev) =>
-      prev.map((a) =>
-        a.rackId === id
-          ? { ...a, rackId: undefined, rackUnitStart: undefined, rackUnitHeight: undefined, rackFace: undefined }
-          : a
-      )
-    );
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Deleted Rack',
-      'Rack',
-      id,
-      `Deleted rack ${id}.`
-    );
+    void refreshAuditLogsOnly();
   };
 
   // Delete Spare Part
   const handleDeleteStockItem = async (id: string) => {
-    const target = stockItems.find((s) => s.id === id);
     await deleteStockItemApi(id);
     setStockItems((prev) => prev.filter((s) => s.id !== id));
-    appendAuditLog(
-      currentUser?.username || 'store@fccl.com.pk',
-      currentRole,
-      'Deleted Spare Part',
-      'StockItem',
-      target?.sku || id,
-      `Deleted spare part ${target?.name || id}.`
-    );
+    void refreshAuditLogsOnly();
   };
 
   // Store Officer: Issue Spare Part
@@ -790,15 +652,7 @@ export default function App() {
           : s
       )
     );
-
-    appendAuditLog(
-      currentUser?.username || 'store@fccl.com.pk',
-      currentRole,
-      'Issued Spare Component',
-      'StockItem',
-      item.sku,
-      `Issued ${quantity} unit(s) to ${assetTag}. Remaining stock: ${newStock}. Reason: ${reason}`
-    );
+    void refreshAuditLogsOnly();
   };
 
   // Store Officer: Restock Item
@@ -830,15 +684,7 @@ export default function App() {
           : s
       )
     );
-
-    appendAuditLog(
-      currentUser?.username || 'store@fccl.com.pk',
-      currentRole,
-      'Received Stock Replenishment',
-      'StockItem',
-      item.sku,
-      `Restocked +${quantity} units via ${poNumber}. New stock: ${newStock}.`
-    );
+    void refreshAuditLogsOnly();
   };
 
   // Add or Update stock item
@@ -854,14 +700,7 @@ export default function App() {
     };
 
     setStockItems((prev) => [fullItem, ...prev]);
-    appendAuditLog(
-      currentUser?.username || 'store@fccl.com.pk',
-      currentRole,
-      'Registered New Spare SKU',
-      'StockItem',
-      fullItem.sku,
-      `Registered ${fullItem.name} with initial stock ${fullItem.currentStock} units.`
-    );
+    void refreshAuditLogsOnly();
   };
 
   const handleUpdateStockItem = async (id: string, updatedFields: Partial<StockItem>) => {
@@ -874,18 +713,10 @@ export default function App() {
         return merged;
       })
     );
-    const target = stockItems.find((s) => s.id === id);
-    appendAuditLog(
-      currentUser?.username || 'store@fccl.com.pk',
-      currentRole,
-      'Updated Spare Part',
-      'StockItem',
-      target?.sku || id,
-      `Updated spare part ${updatedFields.name || target?.name || id}.`
-    );
+    void refreshAuditLogsOnly();
   };
 
-  // Register or Update Asset
+  // Register, Update, or Delete Asset
   const handleAddAsset = async (newAssetData: Omit<Asset, 'id' | 'liveStatus'>) => {
     const created = await createAssetApi(newAssetData);
     const nextNum = assets.length + 1;
@@ -899,67 +730,47 @@ export default function App() {
     };
 
     setAssets((prev) => [newAsset, ...prev]);
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Device Created',
-      'Asset',
-      newAsset.assetTag || newAsset.serialNumber,
-      `Registered Device #${newAsset.deviceNumber} (${newAsset.model}) at ${newAsset.locationRoom}. Serial: ${newAsset.serialNumber}.`
-    );
+    void refreshAuditLogsOnly();
   };
 
   const handleUpdateAsset = async (assetId: string, updatedFields: Partial<Asset>) => {
     const updated = await updateAssetApi(assetId, updatedFields);
-    const target = assets.find((a) => a.id === assetId);
     setAssets((prev) =>
       prev.map((a) => (a.id === assetId ? { ...a, ...updatedFields, ...(updated || {}) } : a))
     );
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Updated Asset',
-      'Asset',
-      target?.assetTag || assetId,
-      `Updated device ${target?.assetTag || assetId} (${updatedFields.model || target?.model || ''}).`
-    );
+    void refreshAuditLogsOnly();
+  };
+
+  const handleDeleteAsset = async (assetId: string) => {
+    await deleteAssetApi(assetId);
+    setAssets((prev) => prev.filter((a) => a.id !== assetId));
+    void refreshAuditLogsOnly();
   };
 
   // Update Asset Lifecycle Status
-  const handleUpdateAssetStatus = (assetId: string, status: AssetLifecycleStatus) => {
-    updateAssetStatusApi(assetId, status);
+  const handleUpdateAssetStatus = async (assetId: string, status: AssetLifecycleStatus) => {
     const asset = assets.find((a) => a.id === assetId);
     if (!asset) return;
 
-    setAssets((prev) =>
-      prev.map((a) => (a.id === assetId ? { ...a, status } : a))
-    );
-
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      `Lifecycle Transition: ${status}`,
-      'Asset',
-      asset.assetTag,
-      `Asset status updated from ${asset.status} to ${status}.`
-    );
+    try {
+      await updateAssetStatusApi(assetId, status);
+      setAssets((prev) =>
+        prev.map((a) => (a.id === assetId ? { ...a, status } : a))
+      );
+      void refreshAuditLogsOnly();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update asset status.', 'error');
+    }
   };
 
-  // Add or Update Vendor
+  // Add, Update, or Delete Vendor
   const handleAddVendor = async (vendorData: Omit<Vendor, 'id'>, editingId?: string) => {
     if (editingId) {
       const updated = await updateVendorApi(editingId, vendorData);
       setVendors((prev) =>
         prev.map((v) => (v.id === editingId ? { ...v, ...vendorData, ...(updated || {}) } : v))
       );
-      appendAuditLog(
-        currentUser?.username || 'admin@fccl.com.pk',
-        currentRole,
-        'Updated Vendor',
-        'Vendor',
-        vendorData.code,
-        `Updated supplier ${vendorData.name} (${vendorData.code}).`
-      );
+      void refreshAuditLogsOnly();
       return;
     }
 
@@ -970,17 +781,16 @@ export default function App() {
       id: created.id,
     };
     setVendors((prev) => [...prev, newVendor]);
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Registered Supplier',
-      'Vendor',
-      newVendor.code,
-      `Added supplier ${newVendor.name} with ${newVendor.slaHours}h SLA.`
-    );
+    void refreshAuditLogsOnly();
   };
 
-  // Add or Update Work Order
+  const handleDeleteVendor = async (vendorId: string) => {
+    await deleteVendorApi(vendorId);
+    setVendors((prev) => prev.filter((v) => v.id !== vendorId));
+    void refreshAuditLogsOnly();
+  };
+
+  // Add, Update, or Delete Work Order
   const handleAddWorkOrder = async (
     orderData: Omit<WorkOrder, 'id' | 'workOrderNumber' | 'createdAt'> & { code?: string }
   ) => {
@@ -991,14 +801,7 @@ export default function App() {
         setWorkOrders((prev) =>
           prev.map((w) => (w.id === existing.id ? { ...w, ...orderData, ...(updated || {}) } : w))
         );
-        appendAuditLog(
-          currentUser?.username || 'admin@fccl.com.pk',
-          currentRole,
-          'Updated Work Order',
-          'WorkOrder',
-          existing.workOrderNumber,
-          `Updated work order ${existing.workOrderNumber}: "${orderData.title}" (Status: ${orderData.status || existing.status}).`
-        );
+        void syncAllData();
         return;
       }
     }
@@ -1014,14 +817,7 @@ export default function App() {
     };
 
     setWorkOrders((prev) => [newOrder, ...prev]);
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Created Work Order',
-      'WorkOrder',
-      newOrder.workOrderNumber,
-      `Created work order for ${newOrder.assetTag}: "${newOrder.title}".`
-    );
+    void refreshAuditLogsOnly();
   };
 
   const handleUpdatePendingPO = async (updatedPO: PurchaseOrder) => {
@@ -1029,14 +825,7 @@ export default function App() {
     setPurchaseOrders((prev) =>
       prev.map((po) => (po.id === updatedPO.id ? { ...po, ...updatedPO, ...(saved || {}) } : po))
     );
-    appendAuditLog(
-      currentUser?.username || 'admin@fccl.com.pk',
-      currentRole,
-      'Updated Purchase Order',
-      'PurchaseOrder',
-      updatedPO.orderNo,
-      `Updated pending Purchase Order ${updatedPO.orderNo} (Total: PKR ${updatedPO.totalPKR.toLocaleString()}).`
-    );
+    void refreshAuditLogsOnly();
   };
 
   // Update Work Order Status
@@ -1062,113 +851,25 @@ export default function App() {
           : w
       )
     );
+    void syncAllData();
+  };
 
-    appendAuditLog(
-      currentUser?.username || 'technician@fccl.com.pk',
-      currentRole,
-      `Work Order Status: ${status}`,
-      'WorkOrder',
-      order.workOrderNumber,
-      `Work order status transitioned to ${status}.`
+  const handleDeleteWorkOrder = async (orderId: string) => {
+    await deleteWorkOrderApi(orderId);
+    setWorkOrders((prev) => prev.filter((w) => w.id !== orderId));
+    void refreshAuditLogsOnly();
+  };
+
+  if (isHydratingSession) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="text-center space-y-2">
+          <div className="w-8 h-8 border-2 border-[#063d2a] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs font-semibold text-slate-600">Restoring authenticated session...</p>
+        </div>
+      </div>
     );
-  };
-
-  // Physical Audit Finding Recording (persisted to AuditFindings table)
-  const handleRecordAuditFinding = async (findingData: Omit<AuditFinding, 'id' | 'scannedAt'>) => {
-    const saved = await createAuditFindingApi(findingData);
-    setAuditFindings((prev) => [saved, ...prev]);
-
-    appendAuditLog(
-      currentUser?.username || 'auditor@fccl.com.pk',
-      currentRole,
-      'Logged Audit Discrepancy',
-      'Asset',
-      findingData.assetTag,
-      `Recorded audit discrepancy: ${findingData.discrepancyType}.`
-    );
-  };
-
-  // Verify and correct audit finding
-  const handleVerifyAndCorrectFinding = async (findingId: string) => {
-    const finding = auditFindings.find((f) => f.id === findingId);
-    if (!finding) return;
-
-    try {
-      const saved = await updateAuditFindingApi(findingId, {
-        resolutionStatus: 'Verified & Corrected',
-        scannedLocation: finding.scannedLocation,
-        scannedStatus: finding.scannedStatus,
-      });
-
-      setAuditFindings((prev) =>
-        prev.map((f) => (f.id === findingId ? { ...f, ...saved, resolutionStatus: 'Verified & Corrected' } : f))
-      );
-
-      setAssets((prev) =>
-        prev.map((a) =>
-          a.assetTag === finding.assetTag
-            ? {
-              ...a,
-              locationRoom: finding.scannedLocation,
-              status: finding.scannedStatus,
-            }
-            : a
-        )
-      );
-
-      appendAuditLog(
-        currentUser?.username || 'admin@fccl.com.pk',
-        currentRole,
-        'Approved Audit Discrepancy Correction',
-        'Asset',
-        finding.assetTag,
-        `Corrected master inventory for ${finding.assetTag} based on physical audit.`
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to approve audit finding.', 'error');
-    }
-  };
-
-  const handleUpdateAuditFindingStatus = async (
-    findingId: string,
-    resolutionStatus: AuditFinding['resolutionStatus']
-  ) => {
-    try {
-      const saved = await updateAuditFindingApi(findingId, { resolutionStatus });
-      setAuditFindings((prev) =>
-        prev.map((f) => (f.id === findingId ? { ...f, ...saved } : f))
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update audit finding.', 'error');
-    }
-  };
-
-  const handleDeleteAuditFinding = async (findingId: string) => {
-    try {
-      await deleteAuditFindingApi(findingId);
-      setAuditFindings((prev) => prev.filter((f) => f.id !== findingId));
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to delete audit finding.', 'error');
-    }
-  };
-
-  // Tamper simulation for cryptographic audit demo
-  const handleSimulateTamper = () => {
-    setAuditLogs((prev) => {
-      if (prev.length < 2) return prev;
-      const tampered = [...prev];
-      tampered[1] = {
-        ...tampered[1],
-        recordHash: '0xBADCOFFEE9999',
-        changesSummary: 'UNAUTHORIZED DATABASE TAMPER: Mutated purchase cost maliciously.',
-      };
-      return tampered;
-    });
-  };
-
-  const handleRestoreChain = () => {
-    setAuditLogs(INITIAL_AUDIT_LOGS);
-  };
+  }
 
   // If not authenticated, render Login Screen with Partial Password Authentication
   if (!currentUser) {
@@ -1193,6 +894,7 @@ export default function App() {
         activeTab={activeTab}
         onTabChange={navigateTo}
         onOpenDrawer={() => setIsDrawerOpen(true)}
+        plants={plants}
         selectedPlant={selectedPlant}
         onPlantChange={setSelectedPlant}
         currentRole={currentRole}
@@ -1214,7 +916,7 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={navigateTo}
         onOpenItemCategory={() => setIsGlobalCategoryModalOpen(true)}
-        onOpenAddEmployee={() => setIsGlobalEmployeeModalOpen(true)}
+        onOpenAddEmployee={handleOpenCreateUserForm}
         selectedPlant={selectedPlant}
         totalDevicesCount={assets.length}
         onlineDevicesCount={assets.filter((a) => a.liveStatus === 'Online').length}
@@ -1284,6 +986,8 @@ export default function App() {
                   onAddPO={handleAddPO}
                   onUpdatePendingPO={handleUpdatePendingPO}
                   onCompletePO={handleCompletePO}
+                  onDeletePR={handleDeletePR}
+                  onDeletePO={handleDeletePO}
                   itemCategories={itemCategories}
                   onRegisterAsset={handleAddAsset}
                   onUpdateAsset={handleUpdateAsset}
@@ -1310,56 +1014,54 @@ export default function App() {
                   itemCategories={itemCategories}
                   auditLogs={auditLogs}
                   selectedPlant={selectedPlant}
+                  currentRole={currentRole}
                   onAddAsset={handleAddAsset}
                   onUpdateAsset={handleUpdateAsset}
+                  onDeleteAsset={handleDeleteAsset}
+                  onAssetsImported={() => syncAllData()}
                   onUpdateAssetStatus={handleUpdateAssetStatus}
                   onAssignAsset={async (assetId, empId) => {
                     const targetEmp = employees.find((e) => e.id === empId);
                     const targetAsset = assets.find((a) => a.id === assetId);
-                    await issueAssetApi(assetId, empId);
-
-                    setAssets((prev) =>
-                      prev.map((a) =>
-                        a.id === assetId
-                          ? {
-                            ...a,
-                            assignedEmployeeId: empId,
-                            assignedTo: targetEmp?.name || a.assignedTo,
-                            department: targetEmp?.department || a.department,
-                            status: 'In Use',
-                            custodyStatus: 'Assigned',
-                          }
-                          : a
-                      )
-                    );
-
-                    if (targetEmp && targetAsset) {
-                      setEmployees((prev) =>
-                        prev.map((e) =>
-                          e.id === empId
+                    try {
+                      await issueAssetApi(assetId, empId);
+                      setAssets((prev) =>
+                        prev.map((a) =>
+                          a.id === assetId
                             ? {
-                              ...e,
-                              assignedAssetTags: Array.from(new Set([...(e.assignedAssetTags || []), targetAsset.assetTag])),
+                              ...a,
+                              assignedEmployeeId: empId,
+                              assignedTo: targetEmp?.name || a.assignedTo,
+                              department: targetEmp?.department || a.department,
+                              status: 'In Use',
+                              custodyStatus: 'Assigned',
                             }
-                            : e
+                            : a
                         )
                       );
-                    }
 
-                    appendAuditLog(
-                      currentUser?.username || 'admin@fccl.com.pk',
-                      currentRole,
-                      'Issued Device',
-                      'Asset',
-                      targetAsset?.assetTag || assetId,
-                      `Device issued to ${targetEmp?.name || empId} (${targetEmp?.department || 'Operations'}).`
-                    );
+                      if (targetEmp && targetAsset) {
+                        setEmployees((prev) =>
+                          prev.map((e) =>
+                            e.id === empId
+                              ? {
+                                ...e,
+                                assignedAssetTags: Array.from(new Set([...(e.assignedAssetTags || []), targetAsset.assetTag])),
+                              }
+                              : e
+                          )
+                        );
+                      }
+                      void refreshAuditLogsOnly();
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Failed to issue asset.', 'error');
+                    }
                   }}
                   onSaveCategory={handleSaveCategory}
+                  onOpenAddEmployee={handleOpenCreateUserForm}
                   onSaveEmployee={handleSaveEmployee}
                   onSimulateHeartbeat={handleSimulateHeartbeat}
                   onSimulateDisconnect={handleSimulateDisconnect}
-                  onSimulateHardwareChange={handleSimulateHardwareChange}
                 />
               </div>
             )}
@@ -1404,6 +1106,7 @@ export default function App() {
                   selectedVendorId={selectedVendorForDetail}
                   onSelectVendor={setSelectedVendorForDetail}
                   onAddVendor={handleAddVendor}
+                  onDeleteVendor={handleDeleteVendor}
                   currentRole={currentRole}
                   currentUserName={currentUser.fullName}
                   onAddPR={handleAddPR}
@@ -1444,9 +1147,11 @@ export default function App() {
                   vendors={vendors}
                   auditLogs={auditLogs}
                   selectedPlant={selectedPlant}
+                  currentRole={currentRole}
                   onAddWorkOrder={handleAddWorkOrder}
                   onSaveCategory={handleSaveCategory}
                   onUpdateStatus={handleUpdateWorkOrderStatus}
+                  onDeleteWorkOrder={handleDeleteWorkOrder}
                 />
               </div>
             )}
@@ -1455,8 +1160,8 @@ export default function App() {
               <div className={activeTab === 'audit' ? '' : 'hidden'}>
                 <AuditTrailView
                   auditLogs={auditLogs}
-                  onSimulateTamper={handleSimulateTamper}
-                  onRestoreChain={handleRestoreChain}
+                  onSimulateTamper={() => {}}
+                  onRestoreChain={() => void refreshAuditLogsOnly()}
                 />
               </div>
             )}
@@ -1466,6 +1171,12 @@ export default function App() {
                 <AdminUsersView
                   currentRole={currentRole}
                   currentUsername={currentUser.username}
+                  openCreateUserTrigger={createUserModalTrigger}
+                  syncSignal={syncTick}
+                  onUsersMutated={() => {
+                    void syncAllData();
+                    broadcastSync();
+                  }}
                 />
               </div>
             )}
@@ -1490,15 +1201,6 @@ export default function App() {
         onClose={() => setIsGlobalCategoryModalOpen(false)}
         existingCategories={itemCategories}
         onSaveCategory={handleSaveCategory}
-        auditLogs={auditLogs}
-      />
-
-      {/* Global Form F-07: Add Employee Modal */}
-      <AddEmployeeModal
-        isOpen={isGlobalEmployeeModalOpen}
-        onClose={() => setIsGlobalEmployeeModalOpen(false)}
-        existingEmployees={employees}
-        onSaveEmployee={handleSaveEmployee}
         auditLogs={auditLogs}
       />
 

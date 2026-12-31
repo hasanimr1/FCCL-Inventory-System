@@ -37,7 +37,8 @@ public class AuditTrailController : ControllerBase
         [FromQuery] string? action,
         [FromQuery] string? search,
         [FromQuery] int? page,
-        [FromQuery] int? pageSize)
+        [FromQuery] int? pageSize,
+        CancellationToken ct = default)
     {
         var query = _db.AuditLogs.AsQueryable();
 
@@ -70,7 +71,7 @@ public class AuditTrailController : ControllerBase
                 l.ChangeSummary!.Contains(search));
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var pageNum = page ?? 1;
         var pSize = pageSize ?? 20;
@@ -79,11 +80,11 @@ public class AuditTrailController : ControllerBase
             .OrderByDescending(l => l.Timestamp)
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var allUsers = await _userManager.Users
             .Select(u => new { u.Id, u.FullName, u.UserName })
-            .ToListAsync();
+            .ToListAsync(ct);
         var userMap = allUsers.ToDictionary(u => u.Id, u =>
             !string.IsNullOrWhiteSpace(u.FullName) ? $"{u.FullName} ({u.UserName})" : (u.UserName ?? u.Id));
 
@@ -124,11 +125,9 @@ public class AuditTrailController : ControllerBase
         }
 
         log.Timestamp = DateTime.UtcNow;
-        if (string.IsNullOrWhiteSpace(log.ActorId))
-        {
-            log.ActorId = _currentUser.UserId.ToString();
-            log.ActorRole = _currentUser.Role;
-        }
+        log.ActorId = _currentUser.UserId != Guid.Empty ? _currentUser.UserId.ToString() : "system";
+        log.ActorRole = string.IsNullOrWhiteSpace(_currentUser.Role) ? "System" : _currentUser.Role;
+        log.IsSystemAction = false;
         log.PlantId = await ControllerHelpers.ResolvePlantIdAsync(_db, _currentUser, log.PlantId);
 
         _db.AuditLogs.Add(log);

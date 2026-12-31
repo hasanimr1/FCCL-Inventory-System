@@ -14,11 +14,13 @@ import {
   Employee,
   Vendor,
   AuditLog,
+  UserRole,
 } from '../../types/inventory.ts';
 
 interface CreateWorkOrderModalProps {
   isOpen: boolean;
   onClose: () => void;
+  currentRole?: UserRole;
   unapprovedOrders: WorkOrder[];
   assets: Asset[];
   itemCategories: ItemCategory[];
@@ -61,6 +63,7 @@ const BUILTIN_CATEGORIES: ItemCategory[] = [
 export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
   isOpen,
   onClose,
+  currentRole = 'Admin',
   unapprovedOrders,
   assets,
   itemCategories,
@@ -331,12 +334,18 @@ export const CreateWorkOrderModal: React.FC<CreateWorkOrderModalProps> = ({
           setIsAuditOpen(true);
         }}
         canViewAudit={isEditMode}
-        secondaryActionLabel="Route to Admin Dashboard"
-        secondaryActionIcon={<Send className="w-3.5 h-3.5" />}
-        onSecondaryAction={() => handleRequestSubmit(false)}
-        primaryActionLabel={isSubmitting ? 'Saving...' : 'Authorize Order'}
-        primaryActionIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
-        onPrimaryAction={() => handleRequestSubmit(true)}
+        secondaryActionLabel={currentRole && currentRole === 'Admin' ? 'Route to Admin Dashboard' : undefined}
+        secondaryActionIcon={currentRole === 'Admin' ? <Send className="w-3.5 h-3.5" /> : undefined}
+        onSecondaryAction={currentRole === 'Admin' ? () => handleRequestSubmit(false) : undefined}
+        primaryActionLabel={
+          isSubmitting
+            ? 'Saving...'
+            : currentRole === 'Admin'
+              ? 'Authorize Order'
+              : 'Save & Route to Admin Dashboard'
+        }
+        primaryActionIcon={currentRole === 'Admin' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+        onPrimaryAction={() => handleRequestSubmit(currentRole === 'Admin')}
       >
         {submitError && (
           <div className="p-3 bg-red-50 border border-red-300 text-red-800 text-xs font-semibold rounded-lg">

@@ -23,7 +23,8 @@ public class RacksController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] string? plantId, [FromQuery] int? page, [FromQuery] int? pageSize)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> GetAll([FromQuery] string? plantId, [FromQuery] int? page, [FromQuery] int? pageSize, CancellationToken ct = default)
     {
         var query = _db.Racks.AsQueryable();
 
@@ -35,7 +36,7 @@ public class RacksController : ControllerBase
             }
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
         int pageNum = Math.Max(1, page ?? 1);
         int pSize = Math.Clamp(pageSize ?? 50, 1, 200);
 
@@ -43,7 +44,7 @@ public class RacksController : ControllerBase
             .OrderBy(r => r.Name)
             .Skip((pageNum - 1) * pSize)
             .Take(pSize)
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(new { TotalCount = totalCount, Racks = racks });
     }
@@ -130,19 +131,21 @@ public class RacksController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(string id)
     {
         var rack = await FindRackAsync(id);
         if (rack == null) return NotFound(new { error = $"Rack '{id}' not found." });
 
-        // Detach any mounted assets before deleting rack
-        var mountedAssets = await _db.Assets.Where(a => a.RackId == rack.Id).ToListAsync();
-        foreach (var asset in mountedAssets)
+        bool hasMountedAssets = await _db.Assets
+            .IgnoreQueryFilters()
+            .AnyAsync(a => a.RackId == rack.Id);
+        if (hasMountedAssets)
         {
-            asset.RackId = null;
-            asset.RackUnitStart = null;
-            asset.RackUnitHeight = null;
-            asset.RackFace = null;
+            return Conflict(new
+            {
+                error = $"Cannot delete rack '{rack.Name}' ({rack.Code}) because assets are currently mounted in it. Unmount or reassign those assets first."
+            });
         }
 
         _db.Racks.Remove(rack);

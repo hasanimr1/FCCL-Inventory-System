@@ -65,7 +65,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
         if (res.isLocked) {
           setBanner({
             type: 'error',
-            text: 'This account is locked for 15 minutes. A System Admin can unlock it sooner.',
+            text: 'This account is locked for 15 minutes. An Admin can unlock it sooner.',
           });
         }
       } else {
@@ -426,7 +426,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             <p className="fccl-login-foot">
               Three failed attempts lock the account for 15 minutes.
               <br />
-              Accounts are created and assigned by System Admin only.
+              Accounts are created and assigned by Admin only.
             </p>
           </form>
         </main>

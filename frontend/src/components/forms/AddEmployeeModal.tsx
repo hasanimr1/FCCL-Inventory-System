@@ -175,7 +175,7 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
     }
     // Phone validation (optional but format-checked if provided)
     if (phone.trim()) {
-      if (!phoneRegex.test(phone.trim())) errs.phone = `Phone number must contain exactly 11 digits (spaces are allowed).`;
+      if (!phoneRegex.test(phone.trim())) errs.phone = 'Enter a valid phone number (7–15 digits, e.g. +92 300 1234567 or 051-111-222-333).';
     }
 
     if (email.trim() && !emailRegex.test(email.trim())) {
@@ -219,8 +219,8 @@ export const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({
           employeeNumber: employeeId.trim().toUpperCase(),
           department: deptTrimmed,
           plantId: plantId || 'plant-1',
-          email: email.trim() || `${employeeName.trim().toLowerCase().replace(/\s+/g, '.')}@fccl.com.pk`,
-          phone: phone.trim() || '+92 300 0000000',
+          email: email.trim(),
+          phone: phone.trim(),
           status: 'Active',
         },
         isEditMode ? selectedEmpId : undefined

@@ -1,10 +1,10 @@
 import React from 'react';
 import {
+  Plant,
   PlantId,
   UserRole,
 } from '../types/inventory.ts';
 import { canAccessTab } from '../utils/rbac.ts';
-import { INITIAL_PLANTS } from '../../../mock-backend/data/mockInventoryData.ts';
 import {
   Menu,
   Building2,
@@ -12,10 +12,6 @@ import {
   LayoutDashboard,
   Server,
   Boxes,
-  Layers as RacksIcon,
-  Wrench,
-  Truck,
-  FileText,
   ShoppingBag,
   LogOut,
   Shield,
@@ -27,6 +23,7 @@ interface NavigationHeaderProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   onOpenDrawer: () => void;
+  plants?: Plant[];
   selectedPlant: PlantId | 'all';
   onPlantChange: (plant: PlantId | 'all') => void;
   currentRole: UserRole;
@@ -43,6 +40,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
   activeTab,
   onTabChange,
   onOpenDrawer,
+  plants = [],
   selectedPlant,
   onPlantChange,
   currentRole,
@@ -67,8 +65,6 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
   // Role badge color styling based on role
   const getRoleBadgeStyle = (role: UserRole) => {
     switch (role) {
-      case 'System Admin':
-        return 'bg-purple-500/20 text-purple-300 border-purple-500/40';
       case 'Admin':
         return 'bg-amber-400/20 text-amber-300 border-amber-500/40';
       case 'Employee':
@@ -167,9 +163,9 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
                 aria-label="Filter by Plant Scope"
               >
                 <option value="all" className="bg-slate-900 text-slate-200">
-                  All 4 Plants
+                  All {plants.length > 0 ? `${plants.length} ` : ''}Sites
                 </option>
-                {INITIAL_PLANTS.map((plant) => (
+                {plants.map((plant) => (
                   <option key={plant.id} value={plant.id} className="bg-slate-900 text-slate-200">
                     {plant.name.split('—')[0].trim()}
                   </option>

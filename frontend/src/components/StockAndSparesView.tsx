@@ -236,7 +236,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by part number, name, shelf location..."
+              placeholder="Search by part number, name, location..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-slate-800 bg-slate-50/50"
@@ -285,7 +285,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                 <th className="py-3 px-4">Stock Level Gauge</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Unit Price</th>
-                <th className="py-3 px-4">Supplier &amp; Lead Time</th>
+                <th className="py-3 px-4">Supplier</th>
                 <th className="py-3 px-4 text-center">Store Actions</th>
               </tr>
             </thead>
@@ -331,7 +331,7 @@ export const StockAndSparesView: React.FC<StockAndSparesViewProps> = ({
                             {item.currentStock} Units
                           </span>
                           <span className="text-[11px] text-slate-400 tabular-nums">
-                            Min: {item.minThreshold} · Reorder: {item.reorderPoint}
+                            Min: {item.minThreshold}
                           </span>
                         </div>
                         {/* Gauge bar */}
