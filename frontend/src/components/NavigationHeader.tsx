@@ -95,15 +95,14 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
               </button>
             )}
 
-            {/* Drawer Menu Button */}
+            {/* Mobile-only Drawer Menu Button (Desktop uses the left hover rail) */}
             <button
               onClick={onOpenDrawer}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 transition-colors shadow-sm cursor-pointer"
+              className="inline-flex md:hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 transition-colors shadow-sm cursor-pointer"
               title="Open Navigation Hub"
               aria-label="Open navigation menu"
             >
               <Menu className="w-4 h-4 text-[#a7e3bd]" />
-              <span className="text-xs font-semibold tracking-wide hidden md:inline">Menu</span>
             </button>
 
             {/* Wordmark Logo */}

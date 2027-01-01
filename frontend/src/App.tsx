@@ -925,8 +925,8 @@ export default function App() {
         endpointPermissions={currentUser.endpointPermissions}
       />
 
-      {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      {/* Main Content Viewport (padded on md+ for the floating left icon rail) */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 md:pl-[92px] py-6">
         {/* RBAC Access Denied Fallback */}
         {!isTabAllowed ? (
           <div className="bg-white rounded-2xl border border-red-200 p-8 shadow-sm text-center max-w-lg mx-auto my-12 space-y-4">
@@ -1225,7 +1225,7 @@ export default function App() {
       )}
 
       {/* Clean quiet footer */}
-      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500 md:pl-[84px]">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
           <span>
             FCCL IT Asset &amp; Infrastructure Platform &copy; 2026 Fauji Cement Company Limited.

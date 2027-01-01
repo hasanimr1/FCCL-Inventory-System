@@ -1,23 +1,21 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  X,
   LayoutDashboard,
   Server,
   Boxes,
-  Layers,
   Wrench,
   Truck,
   FileText,
-  QrCode,
-  X,
-  ChevronRight,
-  Shield,
-  Activity,
-  Building2,
+  ChevronDown,
+  ChevronUp,
+  Layers,
   ShoppingBag,
-  Lock,
-  Users,
-  Boxes as BoxesIcon,
+  Shield,
   UserCog,
+  FolderOpen,
+  Code2,
+  Lock,
 } from 'lucide-react';
 import { PlantId, UserRole } from '../types/inventory.ts';
 import { canAccessTab } from '../utils/rbac.ts';
@@ -38,383 +36,314 @@ interface NavigationDrawerProps {
   onOpenItemCategory?: () => void;
 }
 
+interface NavItem {
+  id: string;
+  name: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
 export const NavigationDrawer: React.FC<NavigationDrawerProps> = ({
   isOpen,
   onClose,
   activeTab,
   onSelectTab,
-  selectedPlant,
-  totalDevicesCount,
-  onlineDevicesCount,
-  offlineDevicesCount,
   currentRole = 'Admin',
   endpointPermissions,
   onOpenAddEmployee,
   onOpenItemCategory,
 }) => {
-  // Close on Escape key
+  const [isHovered, setIsHovered] = useState(false);
+  const [isPinned, setIsPinned] = useState(false);
+  const [isFoldersOpen, setIsFoldersOpen] = useState(true);
+
+  const isExpanded = isHovered || isPinned;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
+      if (e.key === 'Escape') onClose();
     };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
+    if (isOpen) window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
-  const coreSections = [
-    {
-      id: 'overview',
-      name: 'Overview',
-      subtitle: 'Executive dashboard, site status & KPIs',
-      icon: LayoutDashboard,
-      badge: 'Main',
-    },
-    {
-      id: 'assets',
-      name: 'Devices',
-      subtitle: 'Hardware registry, serial numbers & status',
-      icon: Server,
-      badge: `${totalDevicesCount} total`,
-    },
-    {
-      id: 'stock',
-      name: 'Parts & Spares',
-      subtitle: 'Component stock levels & reorders',
-      icon: Boxes,
-      badge: undefined,
-    },
+  const mainItems: NavItem[] = [
+    { id: 'overview', name: 'Dashboard', icon: LayoutDashboard },
+    { id: 'assets', name: 'Devices', icon: Server },
+    { id: 'stock', name: 'Parts & Spares', icon: Boxes },
+    { id: 'procurement', name: 'Procurement', icon: ShoppingBag },
   ];
 
-  const operationsSections = [
-    {
-      id: 'procurement',
-      name: 'Procurement (PR/PO)',
-      subtitle: 'Requisitions, Admin approval & Vendor POs',
-      icon: ShoppingBag,
-    },
-    {
-      id: 'racks',
-      name: 'Server Racks',
-      subtitle: '42U/48U datacenter elevation & layout',
-      icon: Layers,
-    },
-    {
-      id: 'workorders',
-      name: 'Work Orders',
-      subtitle: 'Maintenance requests & technician logs',
-      icon: Wrench,
-    },
-    {
-      id: 'suppliers',
-      name: 'Suppliers & SLAs',
-      subtitle: 'Vendor directory & support contracts',
-      icon: Truck,
-    },
+  const folderItems: NavItem[] = [
+    { id: 'racks', name: 'Server Racks', icon: Layers },
+    { id: 'workorders', name: 'Work Orders', icon: Wrench },
+    { id: 'suppliers', name: 'Suppliers', icon: Truck },
   ];
 
-  const auditSections = [
-    {
-      id: 'audit',
-      name: 'Activity & Audit Log',
-      subtitle: 'Verified history & change records',
-      icon: FileText,
-    },
-    {
-      id: 'users',
-      name: 'User Management',
-      subtitle: 'Accounts, roles, PIN resets & notifications',
-      icon: Shield,
-    },
-    {
-      id: 'profile',
-      name: 'My Profile & PIN',
-      subtitle: 'Update location, designation & 6-digit PIN',
-      icon: UserCog,
-    },
+  const settingsItems: NavItem[] = [
+    { id: 'audit', name: 'Audit Log', icon: FileText },
+    { id: 'users', name: 'User Access', icon: Shield },
+    { id: 'profile', name: 'Profile & PIN', icon: UserCog },
   ];
+
+  const renderNavItem = (item: NavItem, expanded: boolean, closeOnClick = false) => {
+    const Icon = item.icon;
+    const isActive = activeTab === item.id;
+    const allowed = canAccessTab(currentRole, item.id, endpointPermissions);
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          if (allowed) {
+            onSelectTab(item.id);
+            if (closeOnClick) onClose();
+          }
+        }}
+        disabled={!allowed}
+        title={!expanded ? `${item.name}${!allowed ? ' (Restricted)' : ''}` : undefined}
+        className={`group relative w-full flex items-center rounded-xl transition-all duration-200 ${
+          expanded ? 'gap-3.5 px-3 py-2.5 justify-start' : 'justify-center py-2.5 px-2'
+        } ${
+          !allowed
+            ? 'opacity-30 cursor-not-allowed text-white/40'
+            : isActive
+            ? 'bg-white/[0.08] text-emerald-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] cursor-pointer'
+            : 'text-white/65 hover:text-white hover:bg-white/[0.05] cursor-pointer'
+        }`}
+      >
+        <Icon
+          className={`w-[18px] h-[18px] shrink-0 transition-transform duration-200 ${
+            isActive
+              ? 'text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.55)] scale-105'
+              : 'text-white/60 group-hover:text-white'
+          }`}
+        />
+
+        <span
+          className={`text-[13px] font-medium whitespace-nowrap overflow-hidden transition-all duration-300 flex items-center gap-2 ${
+            expanded ? 'opacity-100 max-w-[170px]' : 'opacity-0 max-w-0'
+          } ${isActive ? 'text-emerald-400 font-semibold' : ''}`}
+        >
+          <span>{item.name}</span>
+          {!allowed && <Lock className="w-3 h-3 text-amber-400/70 shrink-0" />}
+        </span>
+      </button>
+    );
+  };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Slide-out Drawer Panel */}
+    <>
+      {/* Desktop: Floating Glass Icon Rail -> Expands smoothly on hover */}
       <aside
-        className="fixed inset-y-0 left-0 max-w-full flex"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Navigation Menu"
+        aria-label="Side Navigation"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        className={`hidden md:flex fixed top-[76px] left-3 bottom-3 z-40 flex-col rounded-2xl border border-white/10 bg-gradient-to-b from-[#072a1d]/95 via-[#071e16]/95 to-[#05140f]/95 backdrop-blur-xl text-white shadow-[0_20px_50px_rgba(0,0,0,0.45)] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isExpanded ? 'w-[252px]' : 'w-[68px]'
+        }`}
       >
-        <div className="w-84 sm:w-96 bg-slate-900 border-r border-slate-800 text-slate-100 flex flex-col shadow-2xl">
-          {/* Header */}
-          <div className="p-5 border-b border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="h-12 w-12 shrink-0">
-                <img src={fcclLogo} alt="Fauji Cement Company Limited" className="h-full w-full object-contain" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-white tracking-tight">FCCL Inventory</h2>
-                <p className="text-[11px] text-slate-400 font-mono">Role: {currentRole}</p>
-              </div>
-            </div>
+        {/* Edge Pin Toggle (<> button like reference) */}
+        <button
+          type="button"
+          onClick={() => setIsPinned((p) => !p)}
+          title={isPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+          aria-label={isPinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+          className={`absolute -right-3 top-[52px] z-50 w-6 h-6 rounded-md border flex items-center justify-center shadow-lg transition-all cursor-pointer ${
+            isPinned
+              ? 'bg-emerald-600 border-emerald-400/50 text-white'
+              : 'bg-[#0b261b] hover:bg-[#113829] border-white/15 text-white/75 hover:text-white'
+          }`}
+        >
+          <Code2 className="w-3.5 h-3.5" />
+        </button>
 
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-              aria-label="Close menu"
-            >
-              <X className="w-5 h-5" />
-            </button>
+        {/* Brand Header */}
+        <div className="px-3.5 py-3.5 border-b border-white/10 flex items-center gap-3 shrink-0 overflow-hidden">
+          <div className="w-9 h-9 rounded-xl bg-white/10 p-1.5 shrink-0 flex items-center justify-center">
+            <img src={fcclLogo} alt="FCCL" className="h-full w-full object-contain" />
           </div>
+          <span
+            className={`text-sm font-bold tracking-tight text-white whitespace-nowrap transition-all duration-300 ${
+              isExpanded ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-2 pointer-events-none'
+            }`}
+          >
+            FCCL<sup className="text-[9px] font-normal text-white/60 ml-0.5">®</sup>
+          </span>
+        </div>
 
-          {/* Device Quick Status Pill */}
-          <div className="px-5 py-3 bg-slate-950/50 border-b border-slate-800 flex items-center justify-between text-xs">
-            <span className="text-slate-400 font-medium">Device Status:</span>
-            <div className="flex items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 text-emerald-400 font-medium font-mono text-[11px]">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                {onlineDevicesCount} Online
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="inline-flex items-center gap-1.5 text-orange-400 font-medium font-mono text-[11px]">
-                <span className="w-2 h-2 rounded-full bg-orange-500" />
-                {offlineDevicesCount} Offline
-              </span>
+        {/* Scrollable Body (scrollbars completely hidden) */}
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 py-4 space-y-5 no-scrollbar">
+          {/* MAIN */}
+          <div>
+            <div className={`px-2 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/40 whitespace-nowrap ${
+              isExpanded ? 'text-left' : 'text-center'
+            }`}>
+              MAIN
             </div>
-          </div>
-
-          {/* Navigation Items */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-6">
-            {/* Group 1: Primary Sections */}
-            <div>
-              <div className="flex items-center justify-between px-2 mb-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Primary Sections
-                </span>
-                <span className="text-[9px] font-mono text-emerald-400 uppercase bg-emerald-950/60 border border-emerald-800/60 px-1.5 py-0.2 rounded">
-                  Quick Access
-                </span>
-              </div>
-              <div className="space-y-1">
-                {coreSections.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  const allowed = canAccessTab(currentRole, item.id, endpointPermissions);
-
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        if (allowed) {
-                          onSelectTab(item.id);
-                          onClose();
-                        }
-                      }}
-                      disabled={!allowed}
-                      className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left transition-all ${
-                        !allowed
-                          ? 'opacity-40 cursor-not-allowed text-slate-500'
-                          : isActive
-                          ? 'bg-slate-800 text-white shadow-sm border border-slate-700 cursor-pointer'
-                          : 'text-slate-300 hover:text-white hover:bg-slate-800/60 cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isActive
-                              ? 'bg-emerald-500/20 text-emerald-400'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-semibold text-white flex items-center gap-2">
-                            <span>{item.name}</span>
-                            {!allowed && (
-                              <span className="text-[9px] text-amber-400/80 font-mono flex items-center gap-0.5">
-                                <Lock className="w-2.5 h-2.5" /> Restricted
-                              </span>
-                            )}
-                            {item.badge && allowed && (
-                              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-400 border border-slate-700">
-                                {item.badge}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-400 line-clamp-1">{item.subtitle}</p>
-                        </div>
-                      </div>
-                      <ChevronRight className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-600'}`} />
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="space-y-1">
+              {mainItems.map((item) => renderNavItem(item, isExpanded))}
             </div>
 
-            {/* Group 2: Operations Sections */}
-            <div>
-              <div className="flex items-center justify-between px-2 mb-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Operations &amp; Procurement
-                </span>
-              </div>
-              <div className="space-y-1">
-                {operationsSections.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  const allowed = canAccessTab(currentRole, item.id, endpointPermissions);
-
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        if (allowed) {
-                          onSelectTab(item.id);
-                          onClose();
-                        }
-                      }}
-                      disabled={!allowed}
-                      className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left transition-all ${
-                        !allowed
-                          ? 'opacity-40 cursor-not-allowed text-slate-500'
-                          : isActive
-                          ? 'bg-slate-800 text-white shadow-sm border border-slate-700 cursor-pointer'
-                          : 'text-slate-300 hover:text-white hover:bg-slate-800/60 cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isActive
-                              ? 'bg-emerald-500/20 text-emerald-400'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-semibold text-white flex items-center gap-2">
-                            <span>{item.name}</span>
-                            {!allowed && (
-                              <span className="text-[9px] text-amber-400/80 font-mono flex items-center gap-0.5">
-                                <Lock className="w-2.5 h-2.5" /> Restricted
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-400 line-clamp-1">{item.subtitle}</p>
-                        </div>
-                      </div>
-                      <ChevronRight className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-600'}`} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Group 3: Compliance & Tamper-Evident Audit */}
-            <div>
-              <div className="flex items-center justify-between px-2 mb-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Compliance &amp; Integrity
-                </span>
-              </div>
-              <div className="space-y-1">
-                {auditSections.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  const allowed = canAccessTab(currentRole, item.id, endpointPermissions);
-
-                  return (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        if (allowed) {
-                          onSelectTab(item.id);
-                          onClose();
-                        }
-                      }}
-                      disabled={!allowed}
-                      className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left transition-all ${
-                        !allowed
-                          ? 'opacity-40 cursor-not-allowed text-slate-500'
-                          : isActive
-                          ? 'bg-slate-800 text-white shadow-sm border border-slate-700 cursor-pointer'
-                          : 'text-slate-300 hover:text-white hover:bg-slate-800/60 cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isActive
-                              ? 'bg-emerald-500/20 text-emerald-400'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-semibold text-white flex items-center gap-2">
-                            <span>{item.name}</span>
-                            {!allowed && (
-                              <span className="text-[9px] text-amber-400/80 font-mono flex items-center gap-0.5">
-                                <Lock className="w-2.5 h-2.5" /> Restricted
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-400 line-clamp-1">{item.subtitle}</p>
-                        </div>
-                      </div>
-                      <ChevronRight className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-600'}`} />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Footer Actions & Data Entry Shortcuts */}
-          <div className="p-4 border-t border-slate-800 bg-slate-950/80 space-y-2">
-            <div className="grid grid-cols-2 gap-2">
+            {/* Collapsible Operations Sub-tree (like "Folders" in reference) */}
+            <div className="mt-1">
               <button
                 type="button"
-                onClick={() => {
-                  onClose();
-                  if (onOpenItemCategory) onOpenItemCategory();
-                }}
-                className="flex items-center justify-center gap-1.5 py-2 px-2 bg-slate-800 hover:bg-slate-700 text-emerald-400 rounded-lg text-xs font-semibold transition cursor-pointer border border-slate-700/60"
-                title="Form F-02: Enter Item categories"
+                onClick={() => isExpanded && setIsFoldersOpen((v) => !v)}
+                title={!isExpanded ? 'Operations' : undefined}
+                className={`w-full flex items-center rounded-xl transition-all duration-200 text-white/65 hover:text-white hover:bg-white/[0.05] cursor-pointer ${
+                  isExpanded ? 'justify-between px-3 py-2.5' : 'justify-center py-2.5 px-2'
+                }`}
               >
-                <BoxesIcon className="w-3.5 h-3.5" />
-                <span>+ Category (F-02)</span>
+                <div className="flex items-center gap-3.5">
+                  <FolderOpen className="w-[18px] h-[18px] shrink-0 text-white/60" />
+                  <span
+                    className={`text-[13px] font-medium whitespace-nowrap overflow-hidden transition-all duration-300 ${
+                      isExpanded ? 'opacity-100 max-w-[140px]' : 'opacity-0 max-w-0'
+                    }`}
+                  >
+                    Operations
+                  </span>
+                </div>
+                {isExpanded && (
+                  isFoldersOpen
+                    ? <ChevronUp className="w-3.5 h-3.5 text-white/50 shrink-0" />
+                    : <ChevronDown className="w-3.5 h-3.5 text-white/50 shrink-0" />
+                )}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  if (onOpenAddEmployee) onOpenAddEmployee();
-                }}
-                className="flex items-center justify-center gap-1.5 py-2 px-2 bg-slate-800 hover:bg-slate-700 text-blue-400 rounded-lg text-xs font-semibold transition cursor-pointer border border-slate-700/60"
-                title="Form F-07: Add Employee"
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>+ Employee (F-07)</span>
-              </button>
+
+              {/* Expanded nested tree with vertical guide line */}
+              {isExpanded && isFoldersOpen && (
+                <div className="ml-[21px] mt-1 pl-4 border-l border-white/15 space-y-1">
+                  {folderItems.map((sub) => {
+                    const isActive = activeTab === sub.id;
+                    const allowed = canAccessTab(currentRole, sub.id, endpointPermissions);
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        disabled={!allowed}
+                        onClick={() => allowed && onSelectTab(sub.id)}
+                        className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors ${
+                          !allowed
+                            ? 'opacity-30 cursor-not-allowed text-white/40'
+                            : isActive
+                            ? 'text-emerald-400 font-semibold bg-white/[0.06] cursor-pointer'
+                            : 'text-white/65 hover:text-white hover:bg-white/[0.04] cursor-pointer'
+                        }`}
+                      >
+                        <span>{sub.name}</span>
+                        {!allowed && <Lock className="w-3 h-3 text-amber-400/70" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Collapsed icons for Operations items */}
+              {!isExpanded && (
+                <div className="mt-1 space-y-1">
+                  {folderItems.map((sub) => renderNavItem(sub, false))}
+                </div>
+              )}
             </div>
           </div>
+
+          {/* SETTINGS / ADMIN */}
+          <div>
+            <div className={`px-2 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/40 whitespace-nowrap ${
+              isExpanded ? 'text-left' : 'text-center'
+            }`}>
+              {isExpanded ? 'SETTINGS' : 'SET'}
+            </div>
+            <div className="space-y-1">
+              {settingsItems.map((item) => renderNavItem(item, isExpanded))}
+            </div>
+          </div>
+
+          {/* Subtle Quick Add Links when expanded */}
+          {isExpanded && (onOpenItemCategory || onOpenAddEmployee) && (
+            <div className="pt-2 border-t border-white/10 space-y-1">
+              {onOpenItemCategory && (
+                <button
+                  type="button"
+                  onClick={onOpenItemCategory}
+                  className="w-full text-left px-3 py-1.5 rounded-lg text-[12px] text-emerald-300/80 hover:text-emerald-300 hover:bg-white/[0.05] transition cursor-pointer"
+                >
+                  + New Item Category
+                </button>
+              )}
+              {onOpenAddEmployee && (
+                <button
+                  type="button"
+                  onClick={onOpenAddEmployee}
+                  className="w-full text-left px-3 py-1.5 rounded-lg text-[12px] text-emerald-300/80 hover:text-emerald-300 hover:bg-white/[0.05] transition cursor-pointer"
+                >
+                  + New Employee
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </aside>
-    </div>
+
+      {/* Mobile Slide-out Drawer */}
+      {isOpen && (
+        <div className="fixed inset-0 z-50 overflow-hidden md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm transition-opacity"
+            onClick={onClose}
+            aria-hidden="true"
+          />
+          <aside
+            className="fixed inset-y-0 left-0 max-w-full flex"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile Navigation Menu"
+          >
+            <div className="w-72 bg-gradient-to-b from-[#072a1d] via-[#071e16] to-[#05140f] border-r border-white/10 text-white flex flex-col shadow-2xl">
+              <div className="p-4 border-b border-white/10 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="h-9 w-9 rounded-xl bg-white/10 p-1.5 shrink-0">
+                    <img src={fcclLogo} alt="FCCL" className="h-full w-full object-contain" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-white tracking-tight">FCCL Inventory</h2>
+                    <p className="text-[11px] text-white/50 font-mono">{currentRole}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={onClose}
+                  className="p-1.5 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  aria-label="Close menu"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-5 no-scrollbar">
+                <div>
+                  <div className="px-2 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/40">
+                    MAIN
+                  </div>
+                  <div className="space-y-1">
+                    {mainItems.map((item) => renderNavItem(item, true, true))}
+                    {folderItems.map((item) => renderNavItem(item, true, true))}
+                  </div>
+                </div>
+                <div>
+                  <div className="px-2 mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-white/40">
+                    SETTINGS
+                  </div>
+                  <div className="space-y-1">
+                    {settingsItems.map((item) => renderNavItem(item, true, true))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      )}
+    </>
   );
 };
